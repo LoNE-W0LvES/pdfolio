@@ -1,0 +1,2025 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PDFolio — Page Manager</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root {
+  --bg:#0c0c0f;--surface:#141417;--surface-2:#1b1b1f;--surface-3:#232328;
+  --border:rgba(255,255,255,0.07);--border-h:rgba(255,255,255,0.14);
+  --t1:#ededf0;--t2:#9898a6;--t3:#55555f;
+  --gold:#f5a623;--gold-dim:rgba(245,166,35,0.12);
+  --danger:#ef4444;--danger-dim:rgba(239,68,68,0.15);
+  --success:#22c55e;--r:10px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--t1);font-family:'Outfit',sans-serif;overflow-x:hidden}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--surface-3);border-radius:3px}
+
+/* TOPBAR */
+#topbar{
+  position:fixed;top:0;left:0;right:0;height:54px;
+  background:rgba(12,12,15,0.92);backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;padding:0 18px;gap:12px;z-index:200
+}
+.logo{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:600;letter-spacing:-.3px;white-space:nowrap}
+.logo-mark{width:29px;height:29px;border-radius:7px;background:var(--gold);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800;color:#000}
+.vsep{width:1px;height:20px;background:var(--border)}
+#file-meta{display:none;align-items:center;gap:8px;flex:1;min-width:0;font-size:13px;color:var(--t2)}
+.fname{color:var(--t1);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+.chip{background:var(--surface-3);border:1px solid var(--border);border-radius:20px;padding:2px 9px;font-size:11px;font-family:'JetBrains Mono',monospace;color:var(--t2);white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.chip.gold{background:var(--gold-dim);border-color:var(--gold);color:var(--gold)}
+.chip.clickable{cursor:pointer;user-select:none;transition:all .15s}
+.chip.clickable:hover{border-color:var(--gold);color:var(--gold)}
+.spacer{flex:1}
+
+/* BUTTONS */
+.btn{height:33px;padding:0 13px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);color:var(--t1);font-family:'Outfit',sans-serif;font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background .14s,border-color .14s,transform .1s;white-space:nowrap;user-select:none}
+.btn:hover{background:var(--surface-3);border-color:var(--border-h)}
+.btn:active{transform:scale(.97)}
+.btn.gold{background:var(--gold);border-color:var(--gold);color:#000;font-weight:600}
+.btn.gold:hover{background:#f7b340}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--t2)}
+.btn.ghost:hover{background:var(--surface-2);color:var(--t1)}
+.btn.danger{color:var(--danger)}
+.btn.danger:hover{background:var(--danger-dim);border-color:rgba(239,68,68,.3)}
+.btn:disabled{opacity:.35;pointer-events:none;cursor:not-allowed}
+
+/* VIEWS */
+#main{padding-top:54px;min-height:100vh}
+
+/* Drop zone */
+#view-drop{display:flex;align-items:center;justify-content:center;min-height:calc(100vh - 54px);padding:40px}
+.drop-ring{border:1.5px dashed var(--border-h);border-radius:22px;padding:64px 80px;text-align:center;max-width:480px;width:100%;transition:border-color .2s,background .2s;cursor:pointer}
+.drop-ring:hover,.drop-ring.over{border-color:var(--gold);background:var(--gold-dim)}
+.drop-icon{width:64px;height:64px;background:var(--surface-2);border:1px solid var(--border);border-radius:16px;display:flex;align-items:center;justify-content:center;margin:0 auto 22px}
+.drop-title{font-size:20px;font-weight:600;margin-bottom:9px}
+.drop-sub{font-size:13px;color:var(--t2);line-height:1.65;margin-bottom:26px}
+
+/* Loading */
+#view-loading{display:none;flex-direction:column;align-items:center;justify-content:center;min-height:calc(100vh - 54px);gap:16px}
+.spin-big{width:38px;height:38px;border:3px solid var(--surface-3);border-top-color:var(--gold);border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading-msg{font-size:14px;color:var(--t2)}
+
+/* Pages */
+#view-pages{display:none;padding:0;height:calc(100vh - 54px)}
+.view-wrap{display:flex;height:100%}
+
+/* Sidebar */
+#sidebar{
+  width:260px;border-right:1px solid var(--border);
+  background:var(--surface);display:flex;flex-direction:column;
+  padding:20px 0;flex-shrink:0
+}
+.sb-section{padding:0 16px;margin-bottom:20px;flex:1;overflow-y:auto}
+.sb-title{font-size:11px;font-weight:600;color:var(--t3);text-transform:uppercase;letter-spacing:.8px;margin-bottom:12px;display:flex;align-items:center;justify-content:space-between}
+#group-list{display:flex;flex-direction:column;gap:5px}
+.group-item{
+  display:flex;align-items:center;gap:8px;padding:8px 10px;
+  border-radius:8px;cursor:pointer;transition:background .15s;
+  border:1px solid transparent;position:relative
+}
+.group-item:hover{background:var(--surface-2);border-color:var(--border)}
+.group-item.active{background:var(--surface-3);border-color:var(--border-h)}
+.g-dot{width:11px;height:11px;border-radius:50%;flex-shrink:0;cursor:pointer;transition:transform .15s;box-shadow:0 0 4px rgba(0,0,0,.4)}
+.g-dot:hover{transform:scale(1.25)}
+.g-name{font-size:13px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none}
+.g-badge{font-size:9.5px;padding:1px 6px;border-radius:4px;background:rgba(255,255,255,0.06);color:var(--t2);cursor:pointer;transition:all .12s;font-family:'JetBrains Mono',monospace}
+.g-badge:hover{background:var(--gold-dim);color:var(--gold)}
+.g-count{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--t3);min-width:18px;text-align:right}
+.g-actions{display:none;align-items:center;gap:2px;margin-left:2px}
+.group-item:hover .g-actions{display:flex}
+.g-act-btn{width:20px;height:20px;border:none;background:transparent;color:var(--t2);border-radius:4px;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:11px}
+.g-act-btn:hover{background:var(--surface);color:var(--t1)}
+.g-act-btn.del:hover{color:var(--danger)}
+#btn-add-group{margin:0 16px;margin-top:auto}
+
+/* Content Area */
+#content{flex:1;overflow-y:auto;padding:22px;position:relative}
+.pages-toolbar{display:flex;align-items:center;gap:8px;margin-bottom:18px;flex-wrap:wrap;justify-content:space-between}
+.pages-toolbar .left{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.count-label{font-size:13px;color:var(--t2);margin-right:6px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(154px,1fr));gap:14px}
+
+/* Page card */
+.pcard{
+  position:relative;background:var(--surface);border-radius:var(--r);
+  border:1.5px solid var(--border);overflow:hidden;cursor:pointer;
+  transition:border-color .15s,transform .15s,box-shadow .15s;user-select:none;
+  display:flex;flex-direction:column
+}
+.pcard:hover{border-color:var(--border-h);transform:translateY(-2px);box-shadow:0 10px 28px rgba(0,0,0,.5)}
+.pcard.active-sel{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold),0 8px 24px rgba(245,166,35,.18)}
+.pcard canvas{display:block;width:100%;background:#fff}
+.pcard .pfoot{
+  padding:7px 9px;display:flex;align-items:center;justify-content:space-between;
+  background:var(--surface);border-top:1px solid var(--border);margin-top:auto
+}
+.pseq{font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:600;color:var(--t1)}
+.pnum{font-family:'JetBrains Mono',monospace;font-size:10.5px;color:var(--t3)}
+
+/* Top controls on card */
+.card-topbar{
+  position:absolute;top:6px;left:6px;right:6px;
+  display:flex;align-items:center;justify-content:space-between;
+  pointer-events:none;z-index:15
+}
+.card-left-tools{display:flex;align-items:center;gap:4px;pointer-events:auto}
+.drag-handle{
+  width:20px;height:20px;border-radius:5px;
+  background:rgba(12,12,15,.75);backdrop-filter:blur(4px);
+  border:1px solid var(--border);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  cursor:grab;color:var(--t2);transition:opacity .15s
+}
+.drag-handle:active{cursor:grabbing}
+.dh-line{width:10px;height:1.5px;background:rgba(255,255,255,.6);border-radius:1px}
+
+.card-actions{display:flex;align-items:center;gap:3px;opacity:0;transition:opacity .15s;pointer-events:auto}
+.pcard:hover .card-actions{opacity:1}
+.act-btn{
+  width:21px;height:21px;background:rgba(12,12,15,.8);backdrop-filter:blur(4px);
+  border:1px solid var(--border);border-radius:5px;display:flex;align-items:center;justify-content:center;
+  font-size:11px;cursor:pointer;color:var(--t2);transition:all .1s;box-shadow:0 2px 5px rgba(0,0,0,.3)
+}
+.act-btn:hover{background:var(--gold-dim);border-color:var(--gold);color:var(--gold);transform:scale(1.08)}
+.act-btn.del:hover{background:var(--danger-dim);border-color:var(--danger);color:var(--danger)}
+.act-btn.dup{font-size:9.5px;font-weight:700}
+
+/* Marker Icons */
+.pmarks{display:flex;flex-wrap:wrap;flex-direction:row-reverse;gap:3px;max-width:80px;pointer-events:auto}
+.pmark{
+  width:16px;height:16px;border-radius:4px;display:flex;align-items:center;
+  justify-content:center;font-size:9.5px;color:#000;font-weight:800;
+  box-shadow:0 2px 4px rgba(0,0,0,.35)
+}
+
+/* Modal for Preview & Assembly */
+#ps-modal{position:fixed;inset:0;z-index:600;display:none;background:var(--bg);flex-direction:column}
+#ps-modal.open{display:flex}
+.ps-header{height:54px;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 18px;gap:12px;background:var(--surface)}
+.ps-title{font-size:15px;font-weight:600;flex:1}
+.ps-body{flex:1;display:flex;overflow:hidden}
+.ps-sidebar{width:240px;border-right:1px solid var(--border);background:var(--surface);padding:16px 0;overflow-y:auto}
+.ps-content{flex:1;display:flex;flex-direction:column;overflow:hidden;background:var(--bg)}
+.ps-toolbar{padding:12px 22px;border-bottom:1px solid var(--border);background:var(--surface);display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.ps-grid-wrap{flex:1;overflow-y:auto;padding:22px}
+#ps-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:14px}
+
+/* PS Sidebar items */
+.ps-gitem{display:flex;align-items:center;gap:10px;padding:9px 16px;cursor:pointer;transition:background .15s}
+.ps-gitem:hover{background:var(--surface-2)}
+.ps-gitem.active{background:var(--surface-3)}
+.ps-gitem .g-dot{width:9px;height:9px}
+.ps-gitem .g-name{font-size:13px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ps-gitem .g-count{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--t3)}
+
+/* PS Add Ribbon */
+.ps-add-ribbon{background:var(--surface-2);border-top:1px solid var(--border);padding:12px 22px;height:148px;display:flex;flex-direction:column;gap:8px}
+.ps-add-title{font-size:11px;font-weight:600;color:var(--t3);text-transform:uppercase;letter-spacing:.8px}
+.ps-add-list{display:flex;gap:12px;overflow-x:auto;padding-bottom:8px}
+.ps-add-item{width:64px;flex-shrink:0;cursor:pointer;text-align:center;transition:transform .12s}
+.ps-add-item:hover{transform:translateY(-2px)}
+.ps-add-item canvas{width:100%;border-radius:4px;border:1px solid var(--border);background:#fff}
+.ps-add-item .pnum{font-size:9.5px;margin-top:3px;display:block}
+
+/* Add Card */
+.add-card{
+  border:1.5px dashed var(--border);border-radius:var(--r);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:8px;color:var(--t3);cursor:pointer;transition:all .15s;min-height:210px;
+}
+.add-card:hover{border-color:var(--gold);color:var(--gold);background:var(--gold-dim);transform:translateY(-2px)}
+.add-icon{font-size:32px;line-height:1}
+.add-text{font-size:12px;font-weight:600}
+.thumb-loader{position:absolute;inset:0;background:var(--surface);display:flex;align-items:center;justify-content:center;z-index:2}
+.spin-sm{width:20px;height:20px;border:2px solid var(--border);border-top-color:var(--gold);border-radius:50%;animation:spin .7s linear infinite}
+
+/* Drag states */
+.pcard[draggable="true"]{cursor:grab}
+.pcard[draggable="true"]:active{cursor:grabbing}
+.pcard.dragging{opacity:.35;transform:scale(.96)}
+.pcard.drag-target-before{box-shadow:-4px 0 0 0 var(--gold)}
+.pcard.drag-target-after{box-shadow:4px 0 0 0 var(--gold)}
+
+/* Single Preview modal */
+#modal{position:fixed;inset:0;z-index:500;display:none;align-items:center;justify-content:center;background:rgba(5,5,7,.88);backdrop-filter:blur(10px)}
+#modal.open{display:flex}
+.modal-body{position:relative;display:flex;flex-direction:column;align-items:center;gap:14px;max-width:94vw}
+#pcv{max-width:100%;max-height:calc(85vh - 70px);border-radius:6px;box-shadow:0 28px 80px rgba(0,0,0,.85);display:block;background:#fff}
+.modal-bar{display:flex;align-items:center;gap:8px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:7px 12px;flex-wrap:wrap;justify-content:center}
+.modal-bar .page-lbl{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--t2);padding:0 8px;min-width:140px;text-align:center}
+.modal-sep{width:1px;height:16px;background:var(--border)}
+
+/* Export panel */
+#export-panel{
+  position:fixed;left:50%;bottom:0;transform:translateX(-50%) translateY(100%);
+  background:var(--surface-2);border:1px solid var(--border);border-radius:16px 16px 0 0;
+  padding:16px 22px 18px;display:flex;align-items:center;gap:16px;z-index:250;
+  transition:transform .25s cubic-bezier(.34,1.2,.64,1);min-width:440px;box-shadow:0 -8px 40px rgba(0,0,0,.5)
+}
+#export-panel.show{transform:translateX(-50%) translateY(0)}
+.ep-info{flex:1}
+.ep-title{font-size:14px;font-weight:600}
+.ep-sub{font-size:12px;color:var(--t2);margin-top:2px}
+.ep-btns{display:flex;align-items:center;gap:8px}
+
+/* Hint bar */
+#hintbar{position:fixed;bottom:0;left:0;right:0;height:30px;background:var(--surface);border-top:1px solid var(--border);display:none;align-items:center;padding:0 18px;gap:18px;z-index:100}
+.hint{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--t3)}
+kbd{background:var(--surface-2);border:1px solid var(--border-h);border-radius:4px;padding:1px 5px;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--t2)}
+
+/* Progress */
+#prog-wrap{position:fixed;top:54px;left:0;right:0;height:2.5px;background:transparent;z-index:300;display:none}
+#prog-bar{height:100%;background:var(--gold);transition:width .18s;width:0}
+
+/* Toast */
+#toast{position:fixed;bottom:42px;right:20px;z-index:900;background:var(--surface-3);border:1px solid var(--border);border-radius:10px;padding:11px 16px;font-size:13px;display:flex;align-items:center;gap:8px;transform:translateY(70px);opacity:0;transition:all .3s cubic-bezier(.34,1.56,.64,1);pointer-events:none;box-shadow:0 8px 30px rgba(0,0,0,.6)}
+#toast.show{transform:translateY(0);opacity:1}
+#toast.ok{border-color:rgba(34,197,94,.45);color:#4ade80}
+#toast.err{border-color:rgba(239,68,68,.45);color:#f87171}
+</style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<div id="topbar">
+  <div class="logo">
+    <div class="logo-mark">P</div>
+    PDFolio
+  </div>
+  <div class="vsep"></div>
+  <div id="file-meta">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+    <span class="fname" id="hdr-fname" title=""></span>
+    <span class="chip" id="hdr-pages"></span>
+    <span class="chip gold" id="hdr-sel" style="display:none"></span>
+  </div>
+  <div class="spacer"></div>
+  <button class="btn" id="btn-add-top" style="display:none">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    Add Files
+  </button>
+  <button class="btn" id="btn-open">
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+    Open PDF
+  </button>
+</div>
+
+<div id="main">
+  <!-- Drop zone -->
+  <div id="view-drop">
+    <div class="drop-ring" id="drop-ring">
+      <div class="drop-icon">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#f5a623" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="12" x2="12" y2="17"/><line x1="9.5" y1="14.5" x2="14.5" y2="14.5"/></svg>
+      </div>
+      <div class="drop-title">Drop PDF or images here</div>
+      <div class="drop-sub">Thumbnail every page, reorder, group, duplicate, rotate,<br>and export as single or individual PDFs.</div>
+      <button class="btn gold" id="btn-browse">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        Browse Files
+      </button>
+    </div>
+  </div>
+
+  <!-- Loading -->
+  <div id="view-loading">
+    <div class="spin-big"></div>
+    <div class="loading-msg" id="loading-msg">Reading PDF…</div>
+  </div>
+
+  <!-- Pages -->
+  <div id="view-pages">
+    <div class="view-wrap">
+      <div id="sidebar">
+        <div class="sb-section">
+          <div class="sb-title">
+            <span>Page Groups</span>
+          </div>
+          <div id="group-list">
+            <!-- Groups will be injected here -->
+          </div>
+        </div>
+        <button class="btn ghost" id="btn-add-group">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          New Group
+        </button>
+      </div>
+
+      <div id="content">
+        <div class="pages-toolbar">
+          <div class="left">
+            <span class="count-label" id="toolbar-count"></span>
+            <button class="btn" id="btn-all">Select All</button>
+            <button class="btn" id="btn-none">Deselect All</button>
+            <button class="btn" id="btn-inv">Invert</button>
+            <button class="btn" id="btn-rot-ccw" title="Rotate active pages 90° CCW">↺ Left</button>
+            <button class="btn" id="btn-rot-cw" title="Rotate active pages 90° CW">↻ Right</button>
+            <button class="btn" id="btn-rev" title="Reverse page order">Reverse Order</button>
+            <button class="btn" id="btn-reset-order" style="display:none" title="Reset to original document order">Reset Order</button>
+            <button class="btn" id="btn-dup-sel">Duplicate</button>
+            <button class="btn danger" id="btn-del">Delete</button>
+          </div>
+          <button class="btn gold" id="btn-export" disabled>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Export Selected
+          </button>
+        </div>
+        <div id="grid"></div>
+        <div style="height:100px"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Preview modal -->
+<div id="modal">
+  <div class="modal-body">
+    <canvas id="pcv"></canvas>
+    <div class="modal-bar">
+      <button class="btn ghost" id="m-prev" style="padding:0 9px" title="Previous page (Left arrow)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <span class="page-lbl" id="m-lbl">Page 1</span>
+      <button class="btn ghost" id="m-next" style="padding:0 9px" title="Next page (Right arrow)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+      <div class="modal-sep"></div>
+      <button class="btn ghost" id="m-rot-ccw" title="Rotate Counter-Clockwise">↺</button>
+      <button class="btn ghost" id="m-rot-cw" title="Rotate Clockwise">↻</button>
+      <button class="btn ghost" id="m-dup" title="Duplicate Page">x2</button>
+      <button class="btn ghost danger" id="m-del" title="Delete Page">✕</button>
+      <div class="modal-sep"></div>
+      <button class="btn" id="m-sel">Select</button>
+      <button class="btn ghost" id="m-close" style="padding:0 10px" title="Close (Esc)">✕</button>
+    </div>
+  </div>
+</div>
+
+<!-- Export panel -->
+<div id="export-panel">
+  <div class="ep-info">
+    <div class="ep-title" id="ep-title">Export selected pages</div>
+    <div class="ep-sub" id="ep-sub">Exported in current grid order</div>
+  </div>
+  <div class="ep-btns">
+    <button class="btn gold" id="btn-quick-export">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+      Export PDF
+    </button>
+    <button class="btn" id="btn-ps-open">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+      Preview & Assembly
+    </button>
+    <button class="btn ghost" id="ep-close" style="padding:0 10px" title="Close panel">✕</button>
+  </div>
+</div>
+
+<!-- Preview & Assembly Modal -->
+<div id="ps-modal">
+  <div class="ps-header">
+    <div class="logo-mark" style="width:24px;height:24px;font-size:11px">P</div>
+    <div class="ps-title">Preview & Assembly</div>
+    <button class="btn gold" id="ps-export-all">Export All Groups</button>
+    <button class="btn ghost" id="ps-close" style="padding:0 10px" title="Close modal (Esc)">✕</button>
+  </div>
+  <div class="ps-body">
+    <div class="ps-sidebar" id="ps-sidebar"></div>
+    <div class="ps-content">
+      <div class="ps-toolbar">
+        <div style="display:flex;align-items:center;gap:8px;flex:1">
+          <span id="ps-active-name" style="font-weight:600;font-size:14px"></span>
+          <span id="ps-active-type" class="chip clickable" title="Click to toggle export mode"></span>
+        </div>
+        <button class="btn" id="ps-sort-grid" title="Sync group ordering with document grid order">Sort by Document Order</button>
+        <button class="btn gold" id="ps-export-this">Export This Group</button>
+      </div>
+      <div class="ps-grid-wrap">
+        <div id="ps-grid"></div>
+      </div>
+      <div class="ps-add-ribbon">
+        <div class="ps-add-title">Add from available pages</div>
+        <div class="ps-add-list" id="ps-add-list"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Hint bar -->
+<div id="hintbar">
+  <span class="hint"><kbd>Click</kbd> toggle mark</span>
+  <span class="hint"><kbd>Shift+Click</kbd> range</span>
+  <span class="hint"><kbd>DblClick</kbd> preview</span>
+  <span class="hint"><kbd>Drag</kbd> reorder</span>
+  <span class="hint"><kbd>Del</kbd> delete selected</span>
+  <span class="hint"><kbd>Ctrl+A</kbd> all</span>
+  <span class="hint"><kbd>← →</kbd> prev/next</span>
+  <span class="hint"><kbd>Esc</kbd> close</span>
+</div>
+
+<!-- Progress -->
+<div id="prog-wrap"><div id="prog-bar"></div></div>
+<!-- Toast -->
+<div id="toast"></div>
+
+<!-- File input -->
+<input type="file" id="fi" accept=".pdf,image/*" multiple style="display:none">
+<input type="file" id="fi-add" accept=".pdf,image/*" multiple style="display:none">
+
+<script>
+/* ── WORKER SETUP ── */
+if (window.pdfjsLib) {
+  try {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  } catch (e) {
+    console.warn('Worker configuration skipped:', e);
+  }
+}
+
+/* ── STATE ── */
+let sources = {};             // { [srcId]: { bytes, pdfjsDoc, name } }
+let groups = [
+  { id: 'g_default', name: 'Default', color: '#f5a623', type: 'merged', pages: new Set(), orderedPages: [], customOrdered: false },
+  { id: 'g_indiv', name: 'Individual', color: '#4ade80', type: 'individual', pages: new Set(), orderedPages: [], customOrdered: false }
+];
+let activeGroupId = 'g_default';
+let lastSel = null;
+let prevPageId = null;
+let pageOrder = [];           // [ { id, srcId, pgNum, rotation, origIndex } ]
+let originalOrder = [];       // [ id ]
+let orderDirty = false;
+let psActiveGroupId = null;
+let previewRenderTask = null;
+
+/* ── HELPERS ── */
+const PALETTE = ['#f5a623','#4ade80','#6366f1','#ec4899','#8b5cf6','#06b6d4','#10b981','#f97316','#38bdf8','#ef4444'];
+const randColor = () => {
+  const used = groups.map(g => g.color.toLowerCase());
+  const avail = PALETTE.filter(c => !used.includes(c.toLowerCase()));
+  return avail.length ? avail[Math.floor(Math.random()*avail.length)] : '#' + Math.random().toString(16).slice(2,8);
+};
+const getActiveGroup = () => groups.find(g => g.id === activeGroupId) || groups[0];
+const getPageById = (id) => pageOrder.find(p => p.id === id);
+
+function syncGroupOrderWithPageOrder(g) {
+  if (g.customOrdered) return;
+  const idMap = new Map(pageOrder.map((p, i) => [p.id, i]));
+  g.orderedPages.sort((a, b) => (idMap.get(a) ?? 999999) - (idMap.get(b) ?? 999999));
+}
+
+function syncAllGroupsWithPageOrder() {
+  groups.forEach(g => {
+    if (!g.customOrdered) syncGroupOrderWithPageOrder(g);
+  });
+}
+
+/* ── DOM ── */
+const fi          = document.getElementById('fi');
+const fiAdd       = document.getElementById('fi-add');
+const grid        = document.getElementById('grid');
+const modal       = document.getElementById('modal');
+const pcv         = document.getElementById('pcv');
+const expPanel    = document.getElementById('export-panel');
+const hintbar     = document.getElementById('hintbar');
+const psModal     = document.getElementById('ps-modal');
+const psGrid      = document.getElementById('ps-grid');
+const psSidebar   = document.getElementById('ps-sidebar');
+const psAddList   = document.getElementById('ps-add-list');
+const btnAddTop   = document.getElementById('btn-add-top');
+const btnResetOrd = document.getElementById('btn-reset-order');
+
+/* ── FILE OPEN & BROWSE ── */
+['btn-open', 'btn-browse'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener('click', () => {
+    if (pageOrder.length && id === 'btn-open') {
+      if (!confirm('Open new PDF? This will replace your current workspace pages and groups.')) return;
+    }
+    fi.click();
+  });
+});
+
+btnAddTop.addEventListener('click', () => fiAdd.click());
+
+fi.addEventListener('change', async e => {
+  const files = [...(e.target.files || [])];
+  if (!files.length) return;
+  await loadFiles(files, true);
+  fi.value = '';
+});
+
+fiAdd.addEventListener('change', async e => {
+  const files = [...(e.target.files || [])];
+  if (!files.length) return;
+  await addFiles(files);
+  fiAdd.value = '';
+});
+
+/* Convert any browser-supported image to standard PDF bytes */
+async function imageToPdfBytes(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = async () => {
+        try {
+          const cv = document.createElement('canvas');
+          cv.width = img.naturalWidth || img.width;
+          cv.height = img.naturalHeight || img.height;
+          const ctx = cv.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          cv.toBlob(async blob => {
+            try {
+              if (!blob) throw new Error('Canvas conversion failed');
+              const pngBytes = await blob.arrayBuffer();
+              const { PDFDocument } = PDFLib;
+              const pdfDoc = await PDFDocument.create();
+              const embedded = await pdfDoc.embedPng(pngBytes);
+              const page = pdfDoc.addPage([embedded.width, embedded.height]);
+              page.drawImage(embedded, { x: 0, y: 0, width: embedded.width, height: embedded.height });
+              const pdfBytes = await pdfDoc.save();
+              resolve(pdfBytes);
+            } catch (err) { reject(err); }
+          }, 'image/png');
+        } catch (err) { reject(err); }
+      };
+      img.onerror = () => reject(new Error('Failed to load image: ' + file.name));
+      img.src = reader.result;
+    };
+    reader.onerror = () => reject(new Error('Failed to read file: ' + file.name));
+    reader.readAsDataURL(file);
+  });
+}
+
+/* ── LOAD INITIAL FILES ── */
+async function loadFiles(files, isInitial = true) {
+  if (!files.length) return;
+  showView('load');
+  const msg = document.getElementById('loading-msg');
+  msg.textContent = 'Reading files…';
+
+  try {
+    if (isInitial) {
+      // Clean up previous documents
+      Object.values(sources).forEach(s => {
+        try { s.pdfjsDoc?.destroy?.(); } catch (e) {}
+      });
+      sources = {};
+      groups.forEach(g => {
+        g.pages.clear();
+        g.orderedPages = [];
+        g.customOrdered = false;
+      });
+      pageOrder = [];
+      originalOrder = [];
+      lastSel = null;
+      orderDirty = false;
+    }
+
+    for (let fIdx = 0; fIdx < files.length; fIdx++) {
+      const file = files[fIdx];
+      msg.textContent = `Reading ${file.name} (${fIdx + 1}/${files.length})…`;
+      const srcId = 'src_' + Math.random().toString(36).slice(2, 9);
+      let bytes, pdfjsDoc;
+
+      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+        bytes = await file.arrayBuffer();
+        try {
+          pdfjsDoc = await pdfjsLib.getDocument({
+            data: bytes.slice(0),
+            cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+            cMapPacked: true
+          }).promise;
+        } catch (pdfErr) {
+          if (pdfErr.name === 'PasswordException') {
+            const pwd = prompt(`"${file.name}" is password-protected. Enter password:`);
+            if (!pwd) continue;
+            pdfjsDoc = await pdfjsLib.getDocument({
+              data: bytes.slice(0),
+              password: pwd,
+              cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+              cMapPacked: true
+            }).promise;
+          } else throw pdfErr;
+        }
+      } else if (file.type.startsWith('image/')) {
+        bytes = await imageToPdfBytes(file);
+        pdfjsDoc = await pdfjsLib.getDocument({
+          data: bytes.slice(0),
+          cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+          cMapPacked: true
+        }).promise;
+      } else {
+        continue;
+      }
+
+      sources[srcId] = { bytes, pdfjsDoc, name: file.name };
+      for (let i = 1; i <= pdfjsDoc.numPages; i++) {
+        const pid = 'p_' + Math.random().toString(36).slice(2, 9);
+        pageOrder.push({
+          id: pid,
+          srcId,
+          pgNum: i,
+          rotation: 0
+        });
+        originalOrder.push(pid);
+      }
+    }
+
+    if (!pageOrder.length) {
+      throw new Error('No valid pages found in the selected file(s)');
+    }
+
+    updateHeaderMeta();
+    showView('pages');
+    hintbar.style.display = 'flex';
+    btnAddTop.style.display = 'inline-flex';
+    btnResetOrd.style.display = 'none';
+
+    renderSidebar();
+    await renderGrid();
+    syncUI();
+  } catch (err) {
+    showView(pageOrder.length ? 'pages' : 'drop');
+    showToast('Failed to load: ' + err.message, 'err');
+  }
+}
+
+/* ── ADD FILES TO EXISTING WORKSPACE ── */
+async function addFiles(files) {
+  showView('load');
+  const msg = document.getElementById('loading-msg');
+  msg.textContent = 'Adding pages…';
+
+  try {
+    let addedCount = 0;
+    for (let fIdx = 0; fIdx < files.length; fIdx++) {
+      const file = files[fIdx];
+      msg.textContent = `Processing ${file.name} (${fIdx + 1}/${files.length})…`;
+      const srcId = 'src_' + Math.random().toString(36).slice(2, 9);
+      let bytes, pdfjsDoc;
+
+      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+        bytes = await file.arrayBuffer();
+        try {
+          pdfjsDoc = await pdfjsLib.getDocument({
+            data: bytes.slice(0),
+            cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+            cMapPacked: true
+          }).promise;
+        } catch (pdfErr) {
+          if (pdfErr.name === 'PasswordException') {
+            const pwd = prompt(`"${file.name}" is password-protected. Enter password:`);
+            if (!pwd) continue;
+            pdfjsDoc = await pdfjsLib.getDocument({
+              data: bytes.slice(0),
+              password: pwd,
+              cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+              cMapPacked: true
+            }).promise;
+          } else throw pdfErr;
+        }
+      } else if (file.type.startsWith('image/')) {
+        bytes = await imageToPdfBytes(file);
+        pdfjsDoc = await pdfjsLib.getDocument({
+          data: bytes.slice(0),
+          cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
+          cMapPacked: true
+        }).promise;
+      } else {
+        continue;
+      }
+
+      sources[srcId] = { bytes, pdfjsDoc, name: file.name };
+      for (let i = 1; i <= pdfjsDoc.numPages; i++) {
+        const pid = 'p_' + Math.random().toString(36).slice(2, 9);
+        pageOrder.push({
+          id: pid,
+          srcId,
+          pgNum: i,
+          rotation: 0
+        });
+        originalOrder.push(pid);
+        addedCount++;
+      }
+    }
+
+    showToast(`✓ Added ${addedCount} page${addedCount !== 1 ? 's' : ''}`, 'ok');
+  } catch (err) {
+    showToast('Add Error: ' + err.message, 'err');
+  }
+
+  updateHeaderMeta();
+  showView('pages');
+  await renderGrid();
+  syncUI();
+  renderSidebar();
+}
+
+function updateHeaderMeta() {
+  const total = pageOrder.length;
+  const srcCount = Object.keys(sources).length;
+  const firstSrc = Object.values(sources)[0];
+  const nameEl = document.getElementById('hdr-fname');
+
+  if (firstSrc) {
+    const label = srcCount > 1 ? `${firstSrc.name} (+${srcCount - 1} more)` : firstSrc.name;
+    nameEl.textContent = label;
+    nameEl.title = Object.values(sources).map(s => s.name).join('\n');
+  } else {
+    nameEl.textContent = '';
+  }
+
+  document.getElementById('hdr-pages').textContent = `${total} page${total !== 1 ? 's' : ''}`;
+  document.getElementById('file-meta').style.display = total ? 'flex' : 'none';
+  document.getElementById('toolbar-count').textContent = `${total} page${total !== 1 ? 's' : ''}`;
+}
+
+/* ── DRAG & DROP (files onto drop zone or workspace) ── */
+const ring = document.getElementById('drop-ring');
+['dragenter', 'dragover'].forEach(ev => {
+  ring.addEventListener(ev, e => { e.preventDefault(); ring.classList.add('over'); });
+  document.body.addEventListener(ev, e => e.preventDefault());
+});
+['dragleave', 'drop'].forEach(ev => {
+  ring.addEventListener(ev, e => { e.preventDefault(); ring.classList.remove('over'); });
+});
+
+ring.addEventListener('drop', async e => {
+  e.preventDefault();
+  const files = [...(e.dataTransfer.files || [])];
+  if (files.length) await loadFiles(files, true);
+  else showToast('Please drop a PDF or image file', 'err');
+});
+
+document.body.addEventListener('drop', async e => {
+  e.preventDefault();
+  const files = [...(e.dataTransfer.files || [])];
+  if (!files.length) return;
+  // If in drop view, initialize. If already in pages view, append!
+  if (document.getElementById('view-pages').style.display === 'block') {
+    await addFiles(files);
+  } else {
+    await loadFiles(files, true);
+  }
+});
+
+/* ── RENDER SIDEBAR ── */
+function renderSidebar() {
+  const list = document.getElementById('group-list');
+  list.innerHTML = '';
+  groups.forEach(g => {
+    const item = document.createElement('div');
+    item.className = `group-item ${g.id === activeGroupId ? 'active' : ''}`;
+    item.dataset.id = g.id;
+    item.innerHTML = `
+      <div class="g-dot" style="background:${g.color}" title="Click to cycle color"></div>
+      <span class="g-name" title="Double click to rename">${escapeHtml(g.name)}</span>
+      <span class="g-badge" title="Click to toggle export mode">${g.type === 'merged' ? 'Merged' : 'Split'}</span>
+      <span class="g-count">${g.pages.size}</span>
+      <div class="g-actions">
+        <button class="g-act-btn edit" title="Rename group">✏️</button>
+        ${groups.length > 1 ? '<button class="g-act-btn del" title="Delete group">✕</button>' : ''}
+      </div>
+    `;
+
+    // Group Selection
+    item.onclick = (e) => {
+      if (e.target.closest('.g-dot') || e.target.closest('.g-badge') || e.target.closest('.g-actions')) return;
+      activeGroupId = g.id;
+      renderSidebar();
+      syncUI();
+      updateGridSelection();
+    };
+
+    // Cycle color
+    item.querySelector('.g-dot').onclick = (e) => {
+      e.stopPropagation();
+      const curIdx = PALETTE.indexOf(g.color.toLowerCase());
+      g.color = PALETTE[(curIdx + 1) % PALETTE.length];
+      renderSidebar();
+      updateGridSelection();
+      syncUI();
+    };
+
+    // Toggle type
+    item.querySelector('.g-badge').onclick = (e) => {
+      e.stopPropagation();
+      g.type = g.type === 'merged' ? 'individual' : 'merged';
+      renderSidebar();
+      syncUI();
+      if (psModal.classList.contains('open') && psActiveGroupId === g.id) {
+        document.getElementById('ps-active-type').textContent = g.type === 'merged' ? 'Merged PDF' : 'Individual Pages';
+      }
+    };
+
+    // Rename
+    const renameGroup = () => {
+      const newName = prompt('Rename group:', g.name);
+      if (newName && newName.trim()) {
+        g.name = newName.trim();
+        renderSidebar();
+        syncUI();
+        if (psModal.classList.contains('open') && psActiveGroupId === g.id) {
+          document.getElementById('ps-active-name').textContent = g.name;
+        }
+      }
+    };
+    item.querySelector('.g-name').ondblclick = (e) => { e.stopPropagation(); renameGroup(); };
+    item.querySelector('.g-act-btn.edit').onclick = (e) => { e.stopPropagation(); renameGroup(); };
+
+    // Delete
+    const delBtn = item.querySelector('.g-act-btn.del');
+    if (delBtn) {
+      delBtn.onclick = (e) => {
+        e.stopPropagation();
+        if (!confirm(`Delete group "${g.name}"?`)) return;
+        groups = groups.filter(x => x.id !== g.id);
+        if (activeGroupId === g.id) activeGroupId = groups[0].id;
+        renderSidebar();
+        syncUI();
+        updateGridSelection();
+      };
+    }
+
+    list.appendChild(item);
+  });
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, s => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[s]));
+}
+
+/* ── RENDER MAIN GRID ── */
+async function renderGrid() {
+  grid.innerHTML = '';
+  const total = pageOrder.length;
+  updateHeaderMeta();
+  prog(0);
+
+  if (!total) {
+    grid.innerHTML = `
+      <div style="grid-column:1/-1;text-align:center;padding:60px 20px;color:var(--t3)">
+        <p style="font-size:16px;margin-bottom:12px;color:var(--t2)">No pages in workspace</p>
+        <button class="btn gold" onclick="fiAdd.click()">+ Add Pages</button>
+      </div>
+    `;
+    prog(-1);
+    return;
+  }
+
+  for (let i = 0; i < total; i++) {
+    const pgObj = pageOrder[i];
+    const card = makeCard(pgObj, i);
+    grid.appendChild(card);
+    renderThumb(pgObj, card).catch(() => {});
+    prog(((i + 1) / total) * 100);
+  }
+
+  // Add "+" card
+  const addBtn = document.createElement('div');
+  addBtn.className = 'add-card';
+  addBtn.innerHTML = '<div class="add-icon">+</div><div class="add-text">Add Pages</div>';
+  addBtn.onclick = () => fiAdd.click();
+  grid.appendChild(addBtn);
+
+  prog(100);
+  setTimeout(() => prog(-1), 400);
+  updateGridSequenceNumbers();
+}
+
+function updateGridSequenceNumbers() {
+  const cards = grid.querySelectorAll('.pcard');
+  cards.forEach((card, idx) => {
+    const seq = card.querySelector('.pseq');
+    if (seq) seq.textContent = `#${idx + 1}`;
+  });
+}
+
+function makeCard(pgObj, index) {
+  const card = document.createElement('div');
+  card.className = 'pcard';
+  card.dataset.id = pgObj.id;
+  card.draggable = true;
+
+  const ag = getActiveGroup();
+  if (ag.pages.has(pgObj.id)) card.classList.add('active-sel');
+
+  const src = sources[pgObj.srcId];
+  const srcName = src ? src.name : '';
+
+  card.innerHTML = `
+    <div class="card-topbar">
+      <div class="card-left-tools">
+        <div class="drag-handle" title="Drag to reorder" aria-hidden="true">
+          <div class="dh-line"></div><div class="dh-line"></div><div class="dh-line"></div>
+        </div>
+        <div class="card-actions">
+          <div class="act-btn rot-ccw" title="Rotate Counter-Clockwise">↺</div>
+          <div class="act-btn rot-cw" title="Rotate Clockwise">↻</div>
+          <div class="act-btn dup" title="Duplicate Page">x2</div>
+          <div class="act-btn preview" title="Preview Page">👁</div>
+          <div class="act-btn del" title="Delete Page">✕</div>
+        </div>
+      </div>
+      <div class="pmarks"></div>
+    </div>
+    <div class="thumb-loader"><div class="spin-sm"></div></div>
+    <canvas></canvas>
+    <div class="pfoot">
+      <span class="pseq">#${index + 1}</span>
+      <span class="pnum" title="${escapeHtml(srcName)}">P${String(pgObj.pgNum).padStart(3, '0')}</span>
+    </div>
+  `;
+
+  updateCardMarks(card, pgObj.id);
+
+  /* Action buttons */
+  card.querySelector('.rot-ccw').onclick = e => {
+    e.stopPropagation();
+    pgObj.rotation = (pgObj.rotation - 90 + 360) % 360;
+    renderThumb(pgObj, card);
+  };
+  card.querySelector('.rot-cw').onclick = e => {
+    e.stopPropagation();
+    pgObj.rotation = (pgObj.rotation + 90) % 360;
+    renderThumb(pgObj, card);
+  };
+  card.querySelector('.dup').onclick = e => {
+    e.stopPropagation();
+    duplicatePage(pgObj.id);
+  };
+  card.querySelector('.preview').onclick = e => {
+    e.stopPropagation();
+    openPreview(pgObj.id);
+  };
+  card.querySelector('.del').onclick = e => {
+    e.stopPropagation();
+    deletePage(pgObj.id);
+  };
+
+  /* Card Click & Selection */
+  let isDragging = false;
+
+  card.addEventListener('click', e => {
+    if (isDragging) return;
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      openPreview(pgObj.id);
+    } else if (e.shiftKey && lastSel !== null) {
+      e.preventDefault();
+      rangeSel(lastSel, pgObj.id);
+    } else {
+      toggleSel(pgObj.id);
+    }
+  });
+
+  card.addEventListener('dblclick', e => {
+    e.preventDefault();
+    openPreview(pgObj.id);
+  });
+
+  /* Drag & Drop Reordering */
+  card.addEventListener('dragstart', e => {
+    isDragging = true;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', pgObj.id);
+    setTimeout(() => card.classList.add('dragging'), 0);
+  });
+
+  card.addEventListener('dragend', () => {
+    card.classList.remove('dragging');
+    clearDragTargets();
+    setTimeout(() => { isDragging = false; }, 80);
+  });
+
+  card.addEventListener('dragover', e => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    clearDragTargets();
+    const rect = card.getBoundingClientRect();
+    const mid = rect.left + rect.width / 2;
+    card.classList.add(e.clientX < mid ? 'drag-target-before' : 'drag-target-after');
+  });
+
+  card.addEventListener('dragleave', () => clearDragTargets());
+
+  card.addEventListener('drop', e => {
+    e.preventDefault();
+    clearDragTargets();
+
+    const srcId = e.dataTransfer.getData('text/plain');
+    if (!srcId || srcId === pgObj.id) return;
+
+    const srcIdx = pageOrder.findIndex(p => p.id === srcId);
+    const tgtIdx = pageOrder.findIndex(p => p.id === pgObj.id);
+    if (srcIdx === -1 || tgtIdx === -1) return;
+
+    const srcCard = grid.querySelector(`[data-id="${srcId}"]`);
+    if (!srcCard) return;
+
+    const rect = card.getBoundingClientRect();
+    const insertBefore = e.clientX < rect.left + rect.width / 2;
+
+    if (insertBefore) grid.insertBefore(srcCard, card);
+    else grid.insertBefore(srcCard, card.nextSibling);
+
+    const [moved] = pageOrder.splice(srcIdx, 1);
+    const newIdx = pageOrder.findIndex(p => p.id === pgObj.id);
+    pageOrder.splice(insertBefore ? newIdx : newIdx + 1, 0, moved);
+
+    syncAllGroupsWithPageOrder();
+    orderDirty = true;
+    btnResetOrd.style.display = '';
+    updateGridSequenceNumbers();
+  });
+
+  return card;
+}
+
+/* Allow drop at the end of the grid or onto "+ Add Pages" */
+grid.addEventListener('dragover', e => {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+});
+grid.addEventListener('drop', e => {
+  const isGridTarget = e.target === grid || e.target.classList.contains('add-card') || e.target.closest('.add-card');
+  if (!isGridTarget) return;
+
+  const srcId = e.dataTransfer.getData('text/plain');
+  if (!srcId) return;
+
+  const srcIdx = pageOrder.findIndex(p => p.id === srcId);
+  const srcCard = grid.querySelector(`[data-id="${srcId}"]`);
+  if (srcIdx === -1 || !srcCard) return;
+
+  const addCard = grid.querySelector('.add-card');
+  grid.insertBefore(srcCard, addCard);
+
+  const [moved] = pageOrder.splice(srcIdx, 1);
+  pageOrder.push(moved);
+
+  syncAllGroupsWithPageOrder();
+  orderDirty = true;
+  btnResetOrd.style.display = '';
+  updateGridSequenceNumbers();
+});
+
+function clearDragTargets() {
+  document.querySelectorAll('.drag-target-before, .drag-target-after').forEach(c => {
+    c.classList.remove('drag-target-before', 'drag-target-after');
+  });
+}
+
+/* ── THUMBNAIL RENDERING (Cancelable & Safe) ── */
+async function renderThumb(pgObj, card) {
+  const src = sources[pgObj.srcId];
+  if (!src || !card) return;
+  const cv = card.querySelector('canvas');
+  if (!cv) return;
+
+  if (cv._renderTask) {
+    try { cv._renderTask.cancel(); } catch (e) {}
+    cv._renderTask = null;
+  }
+
+  try {
+    const page = await src.pdfjsDoc.getPage(pgObj.pgNum);
+    const rotation = ((page.rotate || 0) + (pgObj.rotation || 0)) % 360;
+    const vp = page.getViewport({ scale: 0.38, rotation });
+    cv.width = vp.width;
+    cv.height = vp.height;
+
+    const task = page.render({ canvasContext: cv.getContext('2d'), viewport: vp });
+    cv._renderTask = task;
+    await task.promise;
+    card.querySelector('.thumb-loader')?.remove();
+  } catch (err) {
+    if (err?.name !== 'RenderingCancelledException') {
+      console.warn('Thumbnail render error:', err);
+    }
+  } finally {
+    if (cv._renderTask) cv._renderTask = null;
+  }
+}
+
+function updateCardMarks(card, pid) {
+  const container = card.querySelector('.pmarks');
+  if (!container) return;
+  container.innerHTML = '';
+  groups.forEach(g => {
+    if (g.pages.has(pid)) {
+      const dot = document.createElement('div');
+      dot.className = 'pmark';
+      dot.style.background = g.color;
+      dot.textContent = g.name.charAt(0).toUpperCase();
+      dot.title = g.name;
+      container.appendChild(dot);
+    }
+  });
+}
+
+function updateCard(pid) {
+  const c = grid.querySelector(`[data-id="${pid}"]`);
+  if (!c) return;
+  const ag = getActiveGroup();
+  c.classList.toggle('active-sel', ag.pages.has(pid));
+  updateCardMarks(c, pid);
+}
+
+function updateGridSelection() {
+  const ag = getActiveGroup();
+  document.querySelectorAll('.pcard').forEach(c => {
+    const pid = c.dataset.id;
+    if (pid) {
+      c.classList.toggle('active-sel', ag.pages.has(pid));
+      updateCardMarks(c, pid);
+    }
+  });
+}
+
+/* ── SELECTION ── */
+function toggleSel(pid) {
+  const g = getActiveGroup();
+  if (g.pages.has(pid)) {
+    g.pages.delete(pid);
+    g.orderedPages = g.orderedPages.filter(id => id !== pid);
+  } else {
+    g.pages.add(pid);
+    g.orderedPages.push(pid);
+    syncGroupOrderWithPageOrder(g);
+    lastSel = pid;
+  }
+  updateCard(pid);
+  syncUI();
+  renderSidebar();
+}
+
+function rangeSel(fromId, toId) {
+  const g = getActiveGroup();
+  const fi2 = pageOrder.findIndex(p => p.id === fromId);
+  const ti  = pageOrder.findIndex(p => p.id === toId);
+  if (fi2 === -1 || ti === -1) return;
+  const [a, b] = [Math.min(fi2, ti), Math.max(fi2, ti)];
+  for (let i = a; i <= b; i++) {
+    const pid = pageOrder[i].id;
+    if (!g.pages.has(pid)) {
+      g.pages.add(pid);
+      g.orderedPages.push(pid);
+    }
+    updateCard(pid);
+  }
+  syncGroupOrderWithPageOrder(g);
+  lastSel = toId;
+  syncUI();
+  renderSidebar();
+}
+
+function syncUI() {
+  const ag = getActiveGroup();
+  const allGroupsWithPages = groups.filter(g => g.pages.size > 0);
+  const totalSel = groups.reduce((acc, g) => acc + g.pages.size, 0);
+  const hasPages = pageOrder.length > 0;
+  const has = totalSel > 0;
+
+  document.getElementById('btn-export').disabled = !has;
+  document.getElementById('btn-del').disabled = !ag.pages.size;
+  document.getElementById('btn-dup-sel').disabled = !ag.pages.size;
+  document.getElementById('btn-none').disabled = !ag.pages.size;
+  document.getElementById('btn-all').disabled = !hasPages;
+  document.getElementById('btn-inv').disabled = !hasPages;
+  document.getElementById('btn-rev').disabled = !hasPages;
+  document.getElementById('btn-rot-ccw').disabled = !hasPages;
+  document.getElementById('btn-rot-cw').disabled = !hasPages;
+
+  const hs = document.getElementById('hdr-sel');
+  hs.style.display = has ? '' : 'none';
+
+  if (has) {
+    hs.textContent = `${totalSel} selected`;
+    hs.style.background = allGroupsWithPages.length === 1 ? allGroupsWithPages[0].color : 'var(--gold)';
+    hs.style.color = '#000';
+  }
+
+  const ep = document.getElementById('ep-title');
+  const es = document.getElementById('ep-sub');
+
+  if (allGroupsWithPages.length > 1) {
+    ep.textContent = `Export ${allGroupsWithPages.length} groups (${totalSel} pages)`;
+    es.textContent = 'Each group exported in configured order';
+  } else if (allGroupsWithPages.length === 1) {
+    const g = allGroupsWithPages[0];
+    ep.textContent = `Export ${g.pages.size} page${g.pages.size !== 1 ? 's' : ''} in ${g.name}`;
+    es.textContent = `Mode: ${g.type === 'merged' ? 'Single Merged PDF' : 'Individual PDF Pages'}`;
+  } else {
+    ep.textContent = 'Export selected pages';
+    es.textContent = 'Exported in current grid order';
+  }
+
+  has ? expPanel.classList.add('show') : expPanel.classList.remove('show');
+}
+
+/* ── TOOLBAR BUTTONS ── */
+document.getElementById('btn-add-group').addEventListener('click', () => {
+  const name = prompt('Group Name:', `Group ${groups.length + 1}`);
+  if (!name || !name.trim()) return;
+  const id = 'g_' + Date.now();
+  groups.push({
+    id,
+    name: name.trim(),
+    color: randColor(),
+    type: 'merged',
+    pages: new Set(),
+    orderedPages: [],
+    customOrdered: false
+  });
+  activeGroupId = id;
+  renderSidebar();
+  syncUI();
+  updateGridSelection();
+});
+
+document.getElementById('btn-all').addEventListener('click', () => {
+  const g = getActiveGroup();
+  pageOrder.forEach(p => {
+    if (!g.pages.has(p.id)) {
+      g.pages.add(p.id);
+      g.orderedPages.push(p.id);
+    }
+    updateCard(p.id);
+  });
+  syncGroupOrderWithPageOrder(g);
+  syncUI();
+  renderSidebar();
+});
+
+document.getElementById('btn-none').addEventListener('click', () => {
+  const g = getActiveGroup();
+  const old = [...g.pages];
+  g.pages.clear();
+  g.orderedPages = [];
+  old.forEach(p => updateCard(p));
+  syncUI();
+  renderSidebar();
+});
+
+document.getElementById('btn-inv').addEventListener('click', () => {
+  const g = getActiveGroup();
+  pageOrder.forEach(p => {
+    if (g.pages.has(p.id)) {
+      g.pages.delete(p.id);
+      g.orderedPages = g.orderedPages.filter(id => id !== p.id);
+    } else {
+      g.pages.add(p.id);
+      g.orderedPages.push(p.id);
+    }
+    updateCard(p.id);
+  });
+  syncGroupOrderWithPageOrder(g);
+  syncUI();
+  renderSidebar();
+});
+
+/* Batch Rotate Left */
+document.getElementById('btn-rot-ccw').addEventListener('click', () => {
+  const ag = getActiveGroup();
+  const targets = ag.pages.size ? [...ag.pages] : pageOrder.map(p => p.id);
+  targets.forEach(pid => {
+    const pgObj = getPageById(pid);
+    if (!pgObj) return;
+    pgObj.rotation = (pgObj.rotation - 90 + 360) % 360;
+    const card = grid.querySelector(`[data-id="${pid}"]`);
+    if (card) renderThumb(pgObj, card);
+  });
+});
+
+/* Batch Rotate Right */
+document.getElementById('btn-rot-cw').addEventListener('click', () => {
+  const ag = getActiveGroup();
+  const targets = ag.pages.size ? [...ag.pages] : pageOrder.map(p => p.id);
+  targets.forEach(pid => {
+    const pgObj = getPageById(pid);
+    if (!pgObj) return;
+    pgObj.rotation = (pgObj.rotation + 90) % 360;
+    const card = grid.querySelector(`[data-id="${pid}"]`);
+    if (card) renderThumb(pgObj, card);
+  });
+});
+
+/* Reverse Order */
+document.getElementById('btn-rev').addEventListener('click', () => {
+  pageOrder.reverse();
+  syncAllGroupsWithPageOrder();
+  orderDirty = true;
+  btnResetOrd.style.display = '';
+
+  // Reorder existing DOM cards instantly without re-rendering all canvases!
+  const addBtn = grid.querySelector('.add-card');
+  const cards = [...grid.querySelectorAll('.pcard')];
+  cards.reverse().forEach(c => grid.insertBefore(c, addBtn));
+  updateGridSequenceNumbers();
+  syncUI();
+});
+
+/* Reset Order to original */
+btnResetOrd.addEventListener('click', () => {
+  const idMap = new Map(pageOrder.map(p => [p.id, p]));
+  pageOrder = originalOrder.map(id => idMap.get(id)).filter(Boolean);
+  syncAllGroupsWithPageOrder();
+  orderDirty = false;
+  btnResetOrd.style.display = 'none';
+
+  const addBtn = grid.querySelector('.add-card');
+  pageOrder.forEach(p => {
+    const card = grid.querySelector(`[data-id="${p.id}"]`);
+    if (card) grid.insertBefore(card, addBtn);
+  });
+  updateGridSequenceNumbers();
+  syncUI();
+});
+
+/* Duplicate Selected */
+document.getElementById('btn-dup-sel').addEventListener('click', () => {
+  const ag = getActiveGroup();
+  if (!ag.pages.size) return;
+  const toDup = [...ag.pages];
+  toDup.forEach(pid => duplicatePage(pid, false));
+  renderGrid();
+  syncUI();
+  renderSidebar();
+  if (psModal.classList.contains('open') && psActiveGroupId) switchPSGroup(psActiveGroupId);
+});
+
+/* Delete Selected */
+document.getElementById('btn-del').addEventListener('click', () => {
+  const ag = getActiveGroup();
+  if (!ag.pages.size) return;
+  if (!confirm(`Delete ${ag.pages.size} selected page${ag.pages.size !== 1 ? 's' : ''}?`)) return;
+
+  const toDel = new Set(ag.pages);
+  pageOrder = pageOrder.filter(p => !toDel.has(p.id));
+  originalOrder = originalOrder.filter(id => !toDel.has(id));
+  groups.forEach(g => {
+    toDel.forEach(id => {
+      g.pages.delete(id);
+      g.orderedPages = g.orderedPages.filter(x => x !== id);
+    });
+  });
+
+  renderGrid();
+  syncUI();
+  renderSidebar();
+  if (psModal.classList.contains('open') && psActiveGroupId) switchPSGroup(psActiveGroupId);
+});
+
+function duplicatePage(pid, refresh = true) {
+  const idx = pageOrder.findIndex(p => p.id === pid);
+  if (idx === -1) return;
+  const orig = pageOrder[idx];
+  const newId = 'p_' + Math.random().toString(36).slice(2, 9);
+  const copy = { ...orig, id: newId };
+
+  pageOrder.splice(idx + 1, 0, copy);
+  const origOrderIdx = originalOrder.indexOf(pid);
+  if (origOrderIdx !== -1) originalOrder.splice(origOrderIdx + 1, 0, newId);
+
+  groups.forEach(g => {
+    if (g.pages.has(pid)) {
+      g.pages.add(newId);
+      const oIdx = g.orderedPages.indexOf(pid);
+      if (oIdx !== -1) g.orderedPages.splice(oIdx + 1, 0, newId);
+    }
+  });
+
+  if (refresh) {
+    renderGrid();
+    syncUI();
+    renderSidebar();
+    if (psModal.classList.contains('open') && psActiveGroupId) switchPSGroup(psActiveGroupId);
+  }
+}
+
+function deletePage(pid) {
+  if (!confirm('Delete this page?')) return;
+  pageOrder = pageOrder.filter(p => p.id !== pid);
+  originalOrder = originalOrder.filter(id => id !== pid);
+  groups.forEach(g => {
+    g.pages.delete(pid);
+    g.orderedPages = g.orderedPages.filter(id => id !== pid);
+  });
+  renderGrid();
+  syncUI();
+  renderSidebar();
+  if (psModal.classList.contains('open') && psActiveGroupId) switchPSGroup(psActiveGroupId);
+}
+
+/* ── PREVIEW MODAL ── */
+async function openPreview(pid) {
+  prevPageId = pid;
+  modal.classList.add('open');
+  await drawPreview(pid);
+}
+
+async function drawPreview(pid) {
+  updatePreviewMeta(pid);
+  const pgObj = getPageById(pid);
+  if (!pgObj) return;
+  const src = sources[pgObj.srcId];
+  if (!src) return;
+
+  if (previewRenderTask) {
+    try { previewRenderTask.cancel(); } catch (e) {}
+    previewRenderTask = null;
+  }
+
+  try {
+    const page = await src.pdfjsDoc.getPage(pgObj.pgNum);
+    const rotation = ((page.rotate || 0) + (pgObj.rotation || 0)) % 360;
+    const vp0 = page.getViewport({ scale: 1, rotation });
+    const maxW = window.innerWidth * 0.86;
+    const maxH = window.innerHeight * 0.78;
+    const scale = Math.min(maxW / vp0.width, maxH / vp0.height, 2.5);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const vp = page.getViewport({ scale: scale * dpr, rotation });
+
+    pcv.width = vp.width;
+    pcv.height = vp.height;
+    pcv.style.width = Math.round(vp.width / dpr) + 'px';
+    pcv.style.height = Math.round(vp.height / dpr) + 'px';
+
+    const task = page.render({ canvasContext: pcv.getContext('2d'), viewport: vp });
+    previewRenderTask = task;
+    await task.promise;
+  } catch (e) {
+    if (e?.name !== 'RenderingCancelledException') {
+      console.warn('Preview render error:', e);
+    }
+  } finally {
+    if (previewRenderTask) previewRenderTask = null;
+  }
+}
+
+function updatePreviewMeta(pid) {
+  const pgObj = getPageById(pid);
+  if (!pgObj) return;
+  const idx = pageOrder.findIndex(p => p.id === pid);
+  const ag = getActiveGroup();
+  const src = sources[pgObj.srcId];
+  const srcName = src ? ` • ${src.name}` : '';
+
+  document.getElementById('m-lbl').textContent = `Page ${idx + 1} of ${pageOrder.length} (Orig P${pgObj.pgNum}${srcName})`;
+  const sel = document.getElementById('m-sel');
+  const s = ag.pages.has(pid);
+  sel.style.cssText = s ? `background:${ag.color};border-color:${ag.color};color:#000` : '';
+  sel.textContent = s ? `✓ In ${ag.name}` : `Add to ${ag.name}`;
+
+  document.getElementById('m-prev').disabled = idx <= 0;
+  document.getElementById('m-next').disabled = idx >= pageOrder.length - 1;
+}
+
+document.getElementById('m-prev').addEventListener('click', () => {
+  const idx = pageOrder.findIndex(p => p.id === prevPageId);
+  if (idx > 0) { prevPageId = pageOrder[idx - 1].id; drawPreview(prevPageId); }
+});
+
+document.getElementById('m-next').addEventListener('click', () => {
+  const idx = pageOrder.findIndex(p => p.id === prevPageId);
+  if (idx < pageOrder.length - 1) { prevPageId = pageOrder[idx + 1].id; drawPreview(prevPageId); }
+});
+
+document.getElementById('m-sel').addEventListener('click', () => {
+  if (prevPageId) {
+    toggleSel(prevPageId);
+    updatePreviewMeta(prevPageId);
+  }
+});
+
+/* Preview Modal In-Place Controls */
+document.getElementById('m-rot-ccw').addEventListener('click', () => {
+  if (!prevPageId) return;
+  const pg = getPageById(prevPageId);
+  if (!pg) return;
+  pg.rotation = (pg.rotation - 90 + 360) % 360;
+  drawPreview(prevPageId);
+  const c = grid.querySelector(`[data-id="${prevPageId}"]`);
+  if (c) renderThumb(pg, c);
+});
+
+document.getElementById('m-rot-cw').addEventListener('click', () => {
+  if (!prevPageId) return;
+  const pg = getPageById(prevPageId);
+  if (!pg) return;
+  pg.rotation = (pg.rotation + 90) % 360;
+  drawPreview(prevPageId);
+  const c = grid.querySelector(`[data-id="${prevPageId}"]`);
+  if (c) renderThumb(pg, c);
+});
+
+document.getElementById('m-dup').addEventListener('click', () => {
+  if (!prevPageId) return;
+  duplicatePage(prevPageId);
+  updatePreviewMeta(prevPageId);
+});
+
+document.getElementById('m-del').addEventListener('click', () => {
+  if (!prevPageId) return;
+  const idx = pageOrder.findIndex(p => p.id === prevPageId);
+  deletePage(prevPageId);
+  if (!pageOrder.length) {
+    closeModal();
+  } else {
+    const nextIdx = Math.min(idx, pageOrder.length - 1);
+    prevPageId = pageOrder[nextIdx].id;
+    drawPreview(prevPageId);
+  }
+});
+
+document.getElementById('m-close').addEventListener('click', closeModal);
+modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+function closeModal() {
+  modal.classList.remove('open');
+  if (previewRenderTask) {
+    try { previewRenderTask.cancel(); } catch (e) {}
+    previewRenderTask = null;
+  }
+}
+
+/* ── PREVIEW & ASSEMBLY MODAL ── */
+document.getElementById('btn-ps-open').addEventListener('click', openPSModal);
+document.getElementById('ps-close').addEventListener('click', () => psModal.classList.remove('open'));
+
+async function openPSModal() {
+  if (!pageOrder.length) return showToast('No pages in workspace', 'err');
+  psModal.classList.add('open');
+  renderPSSidebar();
+  const initialG = groups.find(g => g.id === activeGroupId) || groups[0];
+  switchPSGroup(initialG.id);
+}
+
+function renderPSSidebar() {
+  psSidebar.innerHTML = '';
+  groups.forEach(g => {
+    const item = document.createElement('div');
+    item.className = `ps-gitem ${g.id === psActiveGroupId ? 'active' : ''}`;
+    item.innerHTML = `
+      <div class="g-dot" style="background:${g.color}"></div>
+      <span class="g-name">${escapeHtml(g.name)}</span>
+      <span class="g-count">${g.pages.size}</span>
+    `;
+    item.onclick = () => switchPSGroup(g.id);
+    psSidebar.appendChild(item);
+  });
+}
+
+async function switchPSGroup(gid) {
+  psActiveGroupId = gid;
+  const g = groups.find(x => x.id === gid) || groups[0];
+  document.getElementById('ps-active-name').textContent = g.name;
+
+  const typeChip = document.getElementById('ps-active-type');
+  typeChip.textContent = g.type === 'merged' ? 'Merged PDF' : 'Individual Pages';
+  typeChip.onclick = () => {
+    g.type = g.type === 'merged' ? 'individual' : 'merged';
+    typeChip.textContent = g.type === 'merged' ? 'Merged PDF' : 'Individual Pages';
+    renderSidebar();
+    syncUI();
+  };
+
+  renderPSSidebar();
+  await renderPSGrid(g);
+  renderPSAddRibbon(g);
+}
+
+/* Sync Assembly group with grid document order */
+document.getElementById('ps-sort-grid').addEventListener('click', () => {
+  const g = groups.find(x => x.id === psActiveGroupId);
+  if (!g) return;
+  g.customOrdered = false;
+  syncGroupOrderWithPageOrder(g);
+  renderPSGrid(g);
+  showToast('Group sorted by document grid order', 'ok');
+});
+
+async function renderPSGrid(g) {
+  psGrid.innerHTML = '';
+  // Ensure orderedPages contains all and only pages currently in g.pages
+  const currentSet = g.pages;
+  g.orderedPages = g.orderedPages.filter(id => currentSet.has(id));
+  currentSet.forEach(id => {
+    if (!g.orderedPages.includes(id)) g.orderedPages.push(id);
+  });
+
+  if (!g.orderedPages.length) {
+    psGrid.innerHTML = `
+      <div style="grid-column:1/-1;text-align:center;padding:50px 20px;color:var(--t3);font-size:14px">
+        No pages in this group yet.<br>Click any available page below to add it.
+      </div>
+    `;
+    return;
+  }
+
+  for (const pid of g.orderedPages) {
+    const pgObj = getPageById(pid);
+    if (!pgObj) continue;
+    const card = makePSCard(pgObj, g);
+    psGrid.appendChild(card);
+    renderThumb(pgObj, card).catch(() => {});
+  }
+}
+
+function makePSCard(pgObj, group) {
+  const card = document.createElement('div');
+  card.className = 'pcard';
+  card.dataset.id = pgObj.id;
+  card.draggable = true;
+
+  const src = sources[pgObj.srcId];
+  const srcName = src ? src.name : '';
+
+  card.innerHTML = `
+    <div class="card-topbar">
+      <div class="card-left-tools">
+        <div class="drag-handle" title="Drag to reorder in group">
+          <div class="dh-line"></div><div class="dh-line"></div><div class="dh-line"></div>
+        </div>
+        <div class="card-actions">
+          <div class="act-btn rot-ccw" title="Rotate Counter-Clockwise">↺</div>
+          <div class="act-btn rot-cw" title="Rotate Clockwise">↻</div>
+          <div class="act-btn dup" title="Duplicate Page">x2</div>
+          <div class="act-btn del" title="Remove from Group">✕</div>
+        </div>
+      </div>
+    </div>
+    <div class="thumb-loader"><div class="spin-sm"></div></div>
+    <canvas></canvas>
+    <div class="pfoot">
+      <span class="pseq">#${group.orderedPages.indexOf(pgObj.id) + 1}</span>
+      <span class="pnum" title="${escapeHtml(srcName)}">P${String(pgObj.pgNum).padStart(3, '0')}</span>
+    </div>
+  `;
+
+  card.querySelector('.rot-ccw').onclick = e => {
+    e.stopPropagation();
+    pgObj.rotation = (pgObj.rotation - 90 + 360) % 360;
+    renderThumb(pgObj, card);
+    const mainCard = grid.querySelector(`[data-id="${pgObj.id}"]`);
+    if (mainCard) renderThumb(pgObj, mainCard);
+  };
+  card.querySelector('.rot-cw').onclick = e => {
+    e.stopPropagation();
+    pgObj.rotation = (pgObj.rotation + 90) % 360;
+    renderThumb(pgObj, card);
+    const mainCard = grid.querySelector(`[data-id="${pgObj.id}"]`);
+    if (mainCard) renderThumb(pgObj, mainCard);
+  };
+  card.querySelector('.dup').onclick = e => {
+    e.stopPropagation();
+    duplicatePage(pgObj.id);
+  };
+  card.querySelector('.del').onclick = e => {
+    e.stopPropagation();
+    group.pages.delete(pgObj.id);
+    group.orderedPages = group.orderedPages.filter(id => id !== pgObj.id);
+    switchPSGroup(group.id);
+    syncUI();
+    renderSidebar();
+    updateCard(pgObj.id);
+  };
+
+  card.ondblclick = () => openPreview(pgObj.id);
+
+  /* Scoped Drag & Drop in Assembly Grid */
+  card.ondragstart = e => {
+    e.dataTransfer.setData('ps-id', pgObj.id);
+    card.classList.add('dragging');
+  };
+  card.ondragend = () => {
+    card.classList.remove('dragging');
+    clearDragTargets();
+  };
+  card.ondragover = e => {
+    e.preventDefault();
+    clearDragTargets();
+    const rect = card.getBoundingClientRect();
+    card.classList.add(e.clientX < rect.left + rect.width / 2 ? 'drag-target-before' : 'drag-target-after');
+  };
+  card.ondragleave = () => clearDragTargets();
+
+  card.ondrop = e => {
+    e.preventDefault();
+    clearDragTargets();
+    const srcId = e.dataTransfer.getData('ps-id');
+    if (!srcId || srcId === pgObj.id) return;
+
+    const srcIdx = group.orderedPages.indexOf(srcId);
+    const tgtIdx = group.orderedPages.indexOf(pgObj.id);
+    if (srcIdx === -1 || tgtIdx === -1) return;
+
+    const rect = card.getBoundingClientRect();
+    const insertBefore = e.clientX < rect.left + rect.width / 2;
+
+    const [moved] = group.orderedPages.splice(srcIdx, 1);
+    const newTgt = group.orderedPages.indexOf(pgObj.id);
+    group.orderedPages.splice(insertBefore ? newTgt : newTgt + 1, 0, moved);
+    group.customOrdered = true;
+
+    renderPSGrid(group);
+  };
+
+  return card;
+}
+
+function renderPSAddRibbon(g) {
+  psAddList.innerHTML = '';
+  const available = pageOrder.filter(p => !g.pages.has(p.id));
+  if (!available.length) {
+    psAddList.innerHTML = '<div style="padding:10px;color:var(--t3);font-size:12px">All document pages are included in this group.</div>';
+    return;
+  }
+
+  available.forEach(p => {
+    const item = document.createElement('div');
+    item.className = 'ps-add-item';
+    item.title = 'Click to add to this group';
+    item.innerHTML = `<canvas></canvas><span class="pnum">P${p.pgNum}</span>`;
+    item.onclick = () => {
+      g.pages.add(p.id);
+      g.orderedPages.push(p.id);
+      if (!g.customOrdered) syncGroupOrderWithPageOrder(g);
+      switchPSGroup(g.id);
+      syncUI();
+      renderSidebar();
+      updateCard(p.id);
+    };
+    psAddList.appendChild(item);
+    renderThumb(p, item).catch(() => {});
+  });
+}
+
+/* ── EXPORT ACTIONS ── */
+document.getElementById('ep-close').addEventListener('click', () => expPanel.classList.remove('show'));
+
+/* Toolbar Export button triggers direct export or opens panel */
+document.getElementById('btn-export').addEventListener('click', () => {
+  const ag = getActiveGroup();
+  if (ag.pages.size > 0) {
+    exportGroup(ag);
+  } else {
+    exportAllGroups();
+  }
+});
+
+/* Quick Export button on panel */
+document.getElementById('btn-quick-export').addEventListener('click', () => {
+  const allWithPages = groups.filter(g => g.pages.size > 0);
+  const ag = getActiveGroup();
+  if (ag.pages.size > 0) {
+    exportGroup(ag);
+  } else if (allWithPages.length > 0) {
+    exportAllGroups();
+  }
+});
+
+document.getElementById('ps-export-all').addEventListener('click', e => exportAllGroups(e.currentTarget));
+document.getElementById('ps-export-this').addEventListener('click', e => {
+  const g = groups.find(x => x.id === psActiveGroupId);
+  if (g) exportGroup(g, e.currentTarget);
+});
+
+async function exportAllGroups(btn) {
+  const groupsToExport = groups.filter(g => g.pages.size > 0);
+  if (!groupsToExport.length) return showToast('No pages categorized to export', 'err');
+
+  const oldText = btn ? btn.textContent : '';
+  if (btn) { btn.textContent = 'Exporting…'; btn.disabled = true; }
+
+  try {
+    for (let i = 0; i < groupsToExport.length; i++) {
+      const g = groupsToExport[i];
+      if (g.type === 'individual') {
+        await exportIndividualPages(g);
+      } else {
+        await exportMergedPages(g);
+      }
+      await new Promise(r => setTimeout(r, 250));
+    }
+    showToast(`✓ Successfully exported ${groupsToExport.length} groups`, 'ok');
+    psModal.classList.remove('open');
+    expPanel.classList.remove('show');
+  } catch (e) {
+    showToast('Export error: ' + e.message, 'err');
+  } finally {
+    if (btn) { btn.textContent = oldText; btn.disabled = false; }
+    prog(-1);
+  }
+}
+
+async function exportGroup(g, btn) {
+  if (!g.pages.size) return showToast(`Group "${g.name}" has no pages`, 'err');
+  const oldText = btn ? btn.textContent : '';
+  if (btn) { btn.textContent = 'Exporting…'; btn.disabled = true; }
+
+  try {
+    if (g.type === 'individual') await exportIndividualPages(g);
+    else await exportMergedPages(g);
+    showToast(`✓ Exported "${g.name}"`, 'ok');
+  } catch (e) {
+    showToast('Export error: ' + e.message, 'err');
+  } finally {
+    if (btn) { btn.textContent = oldText; btn.disabled = false; }
+    prog(-1);
+  }
+}
+
+function getSanitizedDocBaseName(g) {
+  const firstPid = g.orderedPages[0] || [...g.pages][0];
+  const p = getPageById(firstPid);
+  const rawName = (p && sources[p.srcId]?.name) || Object.values(sources)[0]?.name || 'document';
+  return rawName.replace(/\.[^/.]+$/, '').replace(/[<>:"/\\|?*]/g, '_');
+}
+
+/* Export as single merged PDF */
+async function exportMergedPages(ag) {
+  const { PDFDocument, degrees } = PDFLib;
+  const srcCache = {};
+  const out = await PDFDocument.create();
+
+  // Resolve pages
+  if (!ag.customOrdered) syncGroupOrderWithPageOrder(ag);
+  const toExport = ag.orderedPages.map(pid => getPageById(pid)).filter(Boolean);
+  if (!toExport.length) throw new Error('No pages found in group');
+
+  prog(10);
+  for (let i = 0; i < toExport.length; i++) {
+    const p = toExport[i];
+    if (!srcCache[p.srcId]) {
+      srcCache[p.srcId] = await PDFDocument.load(sources[p.srcId].bytes.slice(0), { ignoreEncryption: true });
+    }
+    const [cp] = await out.copyPages(srcCache[p.srcId], [p.pgNum - 1]);
+    const rot = (cp.getRotation()?.angle || 0) + (p.rotation || 0);
+    cp.setRotation(degrees(((rot % 360) + 360) % 360));
+    out.addPage(cp);
+    prog(10 + Math.round(((i + 1) / toExport.length) * 80));
+  }
+
+  const bytes = await out.save();
+  const baseName = getSanitizedDocBaseName(ag);
+  const groupName = ag.name.trim().replace(/[<>:"/\\|?*]/g, '_');
+  const filename = `${baseName}_${groupName}.pdf`;
+
+  triggerBlobDownload(new Blob([bytes], { type: 'application/pdf' }), filename);
+  prog(100);
+}
+
+/* Export as individual page files (ZIP for multiple, single PDF for 1 page) */
+async function exportIndividualPages(ag) {
+  const { PDFDocument, degrees } = PDFLib;
+  const srcCache = {};
+
+  if (!ag.customOrdered) syncGroupOrderWithPageOrder(ag);
+  const toExport = ag.orderedPages.map(pid => getPageById(pid)).filter(Boolean);
+  if (!toExport.length) throw new Error('No pages found in group');
+
+  const baseName = getSanitizedDocBaseName(ag);
+  const groupName = ag.name.trim().replace(/[<>:"/\\|?*]/g, '_');
+
+  // Single page: direct PDF download
+  if (toExport.length === 1) {
+    const p = toExport[0];
+    if (!srcCache[p.srcId]) {
+      srcCache[p.srcId] = await PDFDocument.load(sources[p.srcId].bytes.slice(0), { ignoreEncryption: true });
+    }
+    const out = await PDFDocument.create();
+    const [cp] = await out.copyPages(srcCache[p.srcId], [p.pgNum - 1]);
+    const rot = (cp.getRotation()?.angle || 0) + (p.rotation || 0);
+    cp.setRotation(degrees(((rot % 360) + 360) % 360));
+    out.addPage(cp);
+    const bytes = await out.save();
+    triggerBlobDownload(new Blob([bytes], { type: 'application/pdf' }), `${baseName}_${groupName}_p${p.pgNum}.pdf`);
+    return;
+  }
+
+  // Multiple pages: package into ZIP via JSZip
+  if (window.JSZip) {
+    const zip = new JSZip();
+    prog(10);
+    for (let i = 0; i < toExport.length; i++) {
+      const p = toExport[i];
+      if (!srcCache[p.srcId]) {
+        srcCache[p.srcId] = await PDFDocument.load(sources[p.srcId].bytes.slice(0), { ignoreEncryption: true });
+      }
+      const out = await PDFDocument.create();
+      const [cp] = await out.copyPages(srcCache[p.srcId], [p.pgNum - 1]);
+      const rot = (cp.getRotation()?.angle || 0) + (p.rotation || 0);
+      cp.setRotation(degrees(((rot % 360) + 360) % 360));
+      out.addPage(cp);
+      const pdfBytes = await out.save();
+      const pageFileName = `${baseName}_page_${String(i + 1).padStart(3, '0')}_origP${p.pgNum}.pdf`;
+      zip.file(pageFileName, pdfBytes);
+      prog(10 + Math.round(((i + 1) / toExport.length) * 70));
+    }
+
+    const zipBlob = await zip.generateAsync({ type: 'blob' }, metadata => {
+      prog(80 + Math.round(metadata.percent * 0.2));
+    });
+    triggerBlobDownload(zipBlob, `${baseName}_${groupName}_pages.zip`);
+    prog(100);
+  } else {
+    // Fallback: sequential PDF downloads
+    for (let i = 0; i < toExport.length; i++) {
+      const p = toExport[i];
+      if (!srcCache[p.srcId]) {
+        srcCache[p.srcId] = await PDFDocument.load(sources[p.srcId].bytes.slice(0), { ignoreEncryption: true });
+      }
+      const out = await PDFDocument.create();
+      const [cp] = await out.copyPages(srcCache[p.srcId], [p.pgNum - 1]);
+      const rot = (cp.getRotation()?.angle || 0) + (p.rotation || 0);
+      cp.setRotation(degrees(((rot % 360) + 360) % 360));
+      out.addPage(cp);
+      const bytes = await out.save();
+      triggerBlobDownload(new Blob([bytes], { type: 'application/pdf' }), `${baseName}_p${p.pgNum}.pdf`);
+      await new Promise(r => setTimeout(r, 150));
+    }
+  }
+}
+
+/* Safe blob download with delayed revocation */
+function triggerBlobDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 45000);
+}
+
+/* ── KEYBOARD SHORTCUTS ── */
+document.addEventListener('keydown', e => {
+  // Prevent hijacking shortcuts when typing in inputs/prompts
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) {
+    return;
+  }
+
+  if (e.key === 'Escape') {
+    if (modal.classList.contains('open')) closeModal();
+    else if (psModal.classList.contains('open')) psModal.classList.remove('open');
+    else expPanel.classList.remove('show');
+  }
+
+  if (e.ctrlKey && (e.key === 'a' || e.key === 'A')) {
+    e.preventDefault();
+    document.getElementById('btn-all').click();
+  }
+
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    const ag = getActiveGroup();
+    if (ag.pages.size > 0 && !modal.classList.contains('open')) {
+      e.preventDefault();
+      document.getElementById('btn-del').click();
+    }
+  }
+
+  if (modal.classList.contains('open')) {
+    if (e.key === 'ArrowLeft') document.getElementById('m-prev').click();
+    if (e.key === 'ArrowRight') document.getElementById('m-next').click();
+  }
+});
+
+/* ── UTILITY HELPERS ── */
+function showView(name) {
+  document.getElementById('view-drop').style.display    = name === 'drop'  ? 'flex'  : 'none';
+  document.getElementById('view-loading').style.display = name === 'load'  ? 'flex'  : 'none';
+  document.getElementById('view-pages').style.display   = name === 'pages' ? 'block' : 'none';
+}
+
+function prog(pct) {
+  const w = document.getElementById('prog-wrap');
+  const b = document.getElementById('prog-bar');
+  if (pct < 0) { w.style.display = 'none'; return; }
+  w.style.display = 'block';
+  b.style.width = Math.min(100, Math.max(0, pct)) + '%';
+}
+
+let toastTmr;
+function showToast(msg, type) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'show ' + (type || '');
+  clearTimeout(toastTmr);
+  toastTmr = setTimeout(() => { t.className = ''; }, 3200);
+}
+</script>
+</body>
+</html>
