@@ -537,8 +537,8 @@
       session.result = canvas; drawPage(canvas); if (!comparing) showViews();
       updateControls();
       if (session.capture && !layoutError) say('Crop applied. Review the cleaned page, adjust settings, or add it to the document.');
-      if (result.deskewAngle && !layoutError) $('help').textContent += ` Text straightened ${Math.abs(result.deskewAngle).toFixed(2)}° on this page.`;
-      if (result.columnShear && !layoutError) $('help').textContent += ' Text columns aligned.';
+      if (session.view === 'result' && result.deskewAngle && !layoutError) $('help').textContent += ` Text straightened ${Math.abs(result.deskewAngle).toFixed(2)}° on this page.`;
+      if (session.view === 'result' && result.columnShear && !layoutError) $('help').textContent += ' Text columns aligned.';
     } catch (error) { if (revision === session.revision) say(error.message, true); }
   }
   let layoutError = false;

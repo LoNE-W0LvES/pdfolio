@@ -16,7 +16,7 @@ Import PDFs and document photos together through **Browse Files**, **Open Files*
 
 - **📷 Document Scanner**:
   - Automatic document boundary detection with OpenCV.js, using both edges and light/dark segmentation.
-  - Four draggable crop corners with a magnifier and keyboard adjustment. Auto-crop leaves extra room and falls back to the full image when a candidate would exclude text or a folded/off-frame corner would distort the page.
+  - Four draggable crop corners with a magnifier and keyboard adjustment. Long paper edges can reconstruct a folded corner and crop the visible table even when the sheet touches the photo frame. Nearby edge marks expand only the necessary crop edges; distant notes or unreliable boundaries still preserve the full image.
   - Perspective correction, automatic text and column alignment, and 90° rotation, with an original-photo comparison. Deskew expands the output canvas with white space rather than clipping rotated content.
   - **Document · white paper** is the default: estimates paper illumination, whitens the background, and automatically sets the dark end from printed ink for clearer text.
   - Clean color, grayscale, adaptive black & white, and original-color alternatives for different content.
@@ -113,7 +113,7 @@ npx serve .
 
 ### Practical limits
 
-- Detection is a geometric heuristic, not a guarantee. Incomplete or folded page edges are kept intact instead of forcing an unreliable perspective transform. Text alignment corrects small overall tilt and column shear; it does not flatten curved paper or reconstruct words already outside the original photo. Review corners on busy backgrounds and difficult pages.
+- Detection is a geometric heuristic, not a guarantee. Folded corners are reconstructed only when all four long paper boundaries can be estimated. Unreliable or incomplete boundaries preserve the full image for manual review. Text alignment corrects small overall tilt and column shear; it does not flatten curved paper or reconstruct words already outside the original photo. Review corners on busy backgrounds and difficult pages.
 - Automatic paper matching estimates proportions, not absolute physical size. A3, A4, and A5 have the same shape, so a photograph without a ruler/reference cannot distinguish them; Auto defaults this shape to A4. Choose the physical size manually when it is known. Perspective, folds, or incomplete edges can also affect the estimate.
 - Document finish can suppress pale pencil marks or faint gray graphics. Review the preview; reduce paper whitening/ink strength or choose Clean color when those marks matter. Document JPEG export balances size and text clarity; binary pages use lossless PNG.
 - Photos and automatically processed image-only PDF pages are raster images in the exported PDF. Manually applying **Scan / Adjust** to a digital PDF page also turns that edited page into a scanned image; the editor shows this before saving. Digital pages not edited retain their text and vectors, and **Cancel** discards pending editor changes. OCR/searchable text is not included for scanned images.
@@ -135,7 +135,7 @@ npx playwright install chromium
 npm test
 ```
 
-Tests use installed Google Chrome on Windows when available, otherwise Playwright's Chromium. Set `PLAYWRIGHT_CHANNEL` to override the browser channel. Checks cover crop validation, folded/noisy-background handling, deskew and column alignment with edge marks, live batch sync, scan-PDF imports, digital text, crop-before-clean capture order, conditional torch/flash calls, automatic paper matching, and touch layouts in portrait/landscape. Camera tests use a simulated video device and mocked light capabilities; they do not replace testing flash on physical phones. `npm start` serves production assets at `http://127.0.0.1:8000` without rewriting CDN URLs.
+Tests use installed Google Chrome on Windows when available, otherwise Playwright's Chromium. Set `PLAYWRIGHT_CHANNEL` to override the browser channel. Checks cover crop validation, folded corners with frame contact, noisy-background handling, deskew and column alignment with edge marks, live batch sync, scan-PDF imports, digital text, crop-before-clean capture order, conditional torch/flash calls, automatic paper matching, and touch layouts in portrait/landscape. Camera tests use a simulated video device and mocked light capabilities; they do not replace testing flash on physical phones. `npm start` serves production assets at `http://127.0.0.1:8000` without rewriting CDN URLs.
 
 ---
 

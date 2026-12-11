@@ -127,3 +127,65 @@ test('dark desk texture outside a bright sheet does not force a full-frame crop'
   });
   expect(result.detected).toBe(true);expect(result.corners[0].x).toBeGreaterThan(.15);expect(result.corners[2].x).toBeLessThan(.85);
 });
+
+test('a folded sheet touching the photo frame still crops the visible table before cleanup',async({page},testInfo)=>{
+  await page.setViewportSize({width:515,height:1100}); await page.goto('/');
+  const result=await page.evaluate(async()=>{
+    const c=document.createElement('canvas');c.width=1000;c.height=1400;const ctx=c.getContext('2d');
+    ctx.fillStyle='#174773';ctx.fillRect(0,0,1000,1400);ctx.fillStyle='#111';ctx.font='14px sans-serif';
+    for(let y=20;y<1400;y+=28)ctx.fillText('grain',970,y);
+    ctx.fillStyle='#e9e7e0';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(875,0);ctx.lineTo(955,70);ctx.lineTo(965,1330);ctx.lineTo(0,1360);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#222';ctx.font='22px sans-serif';for(let i=0;i<28;i++)ctx.fillText('Keep every word on the folded document.',120,70+i*40);
+    ctx.fillText('Keep this complete footer.',60,1290);ctx.fillStyle='#c91616';ctx.fillRect(12,1250,20,20);
+    const worker=new Worker('scanner-worker.js');const image=ctx.getImageData(0,0,c.width,c.height);
+    const call=(type,extra={})=>new Promise((resolve,reject)=>{worker.onmessage=({data})=>data.error?reject(new Error(data.error)):resolve(data.result);worker.onerror=reject;worker.postMessage({id:1,type,image,...extra});});
+    try{
+      const detection=await call('detect');
+      const settings={mode:'original',brightness:0,contrast:0,shadow:0,sharpness:0,deskew:false};
+      const cropped=await call('process',{corners:detection.corners,rotation:0,settings});
+      const cleaned=await call('process',{corners:detection.corners,rotation:0,cleanBackground:true,settings:{...settings,mode:'document',shadow:100,whiten:80,ink:65}});
+      let blue=0,red=0;for(let i=0;i<cleaned.data.length;i+=4){
+        if(cleaned.data[i+2]>cleaned.data[i]+35&&cleaned.data[i+2]>cleaned.data[i+1]+15)blue++;
+        if(cleaned.data[i]>100&&cleaned.data[i]>cleaned.data[i+1]+70)red++;
+      }
+      return {detection,width:cropped.width,height:cropped.height,blue,red,url:c.toDataURL('image/png')};
+    }finally{worker.terminate();}
+  });
+  expect(result.detection.detected).toBe(true);
+  expect(result.detection.corners[1].x).toBeGreaterThan(.95);expect(result.detection.corners[1].x).toBeLessThan(.97);
+  expect(result.detection.corners[1].y).toBeLessThan(.005);
+  expect(result.detection.corners[2].y).toBeGreaterThan(.94);expect(result.detection.corners[2].y).toBeLessThan(.97);
+  expect(result.width).toBeLessThan(980);expect(result.height).toBeLessThan(1380);
+  expect(result.blue).toBeLessThan(50);expect(result.red).toBeGreaterThan(300);
+  await page.locator('#scan-files').setInputFiles({name:'folded-sheet.png',mimeType:'image/png',buffer:Buffer.from(result.url.split(',')[1],'base64')});
+  await expect(page.locator('#grid .pcard')).toHaveCount(1);await page.locator('.scan-page-edit').click();
+  await expect(page.locator('#scan-photo')).toBeVisible();await expect(page.locator('#scan-status')).toContainText('Edges detected');
+  expect(await page.locator('[data-corner="1"]').evaluate(el=>parseFloat(el.style.left))).toBeLessThan(97);
+  expect(await page.locator('[data-corner="2"]').evaluate(el=>parseFloat(el.style.top))).toBeLessThan(97);
+  await page.screenshot({path:testInfo.outputPath('folded-sheet-crop.png')});
+  await expect(page.locator('#scan-help')).not.toContainText('Text columns aligned');
+  await page.locator('#scan-tab-result').click();await expect(page.locator('#scan-page')).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath('folded-sheet-preview.png')});
+});
+
+test('a small mark crossing the detected edge expands that edge without abandoning the crop',async({page})=>{
+  await page.goto('/');
+  const result=await page.evaluate(async()=>{
+    const c=document.createElement('canvas');c.width=1000;c.height=1400;const ctx=c.getContext('2d');
+    ctx.fillStyle='#c7c3b9';ctx.fillRect(0,0,1000,1400);ctx.fillStyle='#eee';
+    ctx.beginPath();ctx.moveTo(20,0);ctx.lineTo(960,30);ctx.lineTo(980,1400);ctx.lineTo(20,1380);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#222';ctx.font='22px sans-serif';for(let i=0;i<25;i++)ctx.fillText('Preserve nearby ink without retaining the whole table.',120,100+i*42);
+    ctx.fillStyle='#c916c9';ctx.fillRect(16,1390,20,10);
+    const worker=new Worker('scanner-worker.js'), image=ctx.getImageData(0,0,1000,1400);
+    const call=(type,extra={})=>new Promise((resolve,reject)=>{worker.onmessage=({data})=>data.error?reject(new Error(data.error)):resolve(data.result);worker.onerror=reject;worker.postMessage({id:1,type,image,...extra});});
+    try{
+      const detection=await call('detect');
+      const output=await call('process',{corners:detection.corners,rotation:0,settings:{mode:'original',brightness:0,contrast:0,shadow:0,sharpness:0,deskew:false}});
+      let magenta=0;for(let i=0;i<output.data.length;i+=4)if(output.data[i]>100&&output.data[i+2]>100&&output.data[i+1]<80)magenta++;
+      return{detection,magenta,width:output.width};
+    }finally{worker.terminate();}
+  });
+  expect(result.detection.detected).toBe(true);expect(result.detection.protectedText).toBe(false);
+  expect(result.detection.corners[3].y).toBe(1);expect(result.detection.corners[3].x).toBeLessThan(.017);
+  expect(result.width).toBeLessThan(980);expect(result.magenta).toBeGreaterThan(150);
+});

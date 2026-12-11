@@ -49,6 +49,79 @@ function includesPoint(quad, point) {
   });
 }
 
+function fitPaperEdges(cv, mask, width, height) {
+  const contours = new cv.MatVector(), hierarchy = new cv.Mat();
+  let best = null, bestArea = 0;
+  try {
+    cv.findContours(mask, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+    for (let i = 0; i < contours.size(); i++) {
+      const contour = contours.get(i), hull = new cv.Mat(), polygon = new cv.Mat();
+      try {
+        const area = Math.abs(cv.contourArea(contour)) / (width * height);
+        if (area < .5 || area < bestArea) continue;
+        cv.convexHull(contour, hull);
+        cv.approxPolyDP(hull, polygon, cv.arcLength(hull, true) * .003, true);
+        const sides = {};
+        for (let j = 0; j < polygon.rows; j++) {
+          const next = (j + 1) % polygon.rows;
+          const a = { x: polygon.data32S[j * 2], y: polygon.data32S[j * 2 + 1] };
+          const b = { x: polygon.data32S[next * 2], y: polygon.data32S[next * 2 + 1] };
+          const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
+          let side;
+          if (Math.abs(dy) < Math.abs(dx) * .4 && Math.abs(dx) > width * .35) {
+            const y = (a.y + b.y) / 2;
+            if (y < height * .3) side = 'top';
+            else if (y > height * .7) side = 'bottom';
+          } else if (Math.abs(dx) < Math.abs(dy) * .4 && Math.abs(dy) > height * .35) {
+            const x = (a.x + b.x) / 2;
+            if (x < width * .3) side = 'left';
+            else if (x > width * .7) side = 'right';
+          }
+          if (side && (!sides[side] || length > sides[side].length)) sides[side] = { a, b, length };
+        }
+        if (!['top', 'right', 'bottom', 'left'].every(side => sides[side])) continue;
+        const intersection = (one, two) => {
+          const dx = one.b.x - one.a.x, dy = one.b.y - one.a.y;
+          const ex = two.b.x - two.a.x, ey = two.b.y - two.a.y;
+          const determinant = dx * ey - dy * ex;
+          if (Math.abs(determinant) < 1) return null;
+          const t = ((two.a.x - one.a.x) * ey - (two.a.y - one.a.y) * ex) / determinant;
+          return { x: (one.a.x + t * dx) / (width - 1), y: (one.a.y + t * dy) / (height - 1) };
+        };
+        const corners = [intersection(sides.top, sides.left), intersection(sides.top, sides.right),
+          intersection(sides.bottom, sides.right), intersection(sides.bottom, sides.left)];
+        if (corners.some(p => !p || p.x < -.025 || p.x > 1.025 || p.y < -.025 || p.y > 1.025)) continue;
+        const clipped = corners.map(p => ({ x: Math.max(0, Math.min(1, p.x)), y: Math.max(0, Math.min(1, p.y)) }));
+        if (!ScanCore.validQuad(clipped) || ScanCore.area(clipped) < .5) continue;
+        // Four frame edges give no information about where the sheet ends.
+        if (clipped.every((p, j) => Math.hypot(p.x - ScanCore.fullFrame()[j].x, p.y - ScanCore.fullFrame()[j].y) < .004)) continue;
+        best = clipped; bestArea = area;
+      } finally { contour.delete(); hull.delete(); polygon.delete(); }
+    }
+    return best;
+  } finally { contours.delete(); hierarchy.delete(); }
+}
+
+function preserveEdgeMarks(corners, boxes, width, height) {
+  const points = boxes.flatMap(box => [{x:box.x/width,y:box.y/height}, {x:(box.x+box.width)/width,y:box.y/height},
+    {x:(box.x+box.width)/width,y:(box.y+box.height)/height}, {x:box.x/width,y:(box.y+box.height)/height}]);
+  const lines = corners.map((a, i) => {
+    const b = corners[(i + 1) % 4], nx = a.y - b.y, ny = b.x - a.x;
+    const padding = Math.hypot(nx / width, ny / height);
+    return { nx, ny, c: points.reduce((c, p) => Math.min(c, nx * p.x + ny * p.y - padding), nx * a.x + ny * a.y) };
+  });
+  const expanded = lines.map((line, i) => {
+    const previous = lines[(i + 3) % 4], determinant = line.nx * previous.ny - previous.nx * line.ny;
+    return { x: Math.max(0, Math.min(1, (line.c * previous.ny - previous.c * line.ny) / determinant)),
+      y: Math.max(0, Math.min(1, (line.nx * previous.c - previous.nx * line.c) / determinant)) };
+  });
+  // A nearby edge mark needs a slight outward shift. A distant header or note
+  // means the proposed document itself is wrong and still requires full frame.
+  if (!ScanCore.validQuad(expanded) || expanded.some((p, i) => Math.hypot(p.x - corners[i].x, p.y - corners[i].y) > .02)
+    || points.some(point => !includesPoint(expanded, point))) return null;
+  return expanded;
+}
+
 function detect(cv, image) {
   const mats = [];
   const mat = () => { const m = new cv.Mat(); mats.push(m); return m; };
@@ -95,8 +168,13 @@ function detect(cv, image) {
         }
       } finally { contours.delete(); hierarchy.delete(); }
     }
+    // A folded corner makes a five-sided silhouette. Recover the missing corner
+    // by intersecting the long paper edges instead of treating the fold as a
+    // perspective corner, or giving up and keeping the surrounding table.
+    const fitted = fitPaperEdges(cv, threshold, image.width, image.height);
+    if (fitted) best = fitted;
     let protectedText = false, boundaryLimited = false;
-    if (best) {
+    if (best && !fitted) {
       const frameContacts = best.filter(p => p.x < .012 || p.x > .988 || p.y < .012 || p.y > .988).length;
       const insetCorner = best.some(p => ((p.y < .012 || p.y > .988) && Math.min(p.x, 1 - p.x) > .035)
         || ((p.x < .012 || p.x > .988) && Math.min(p.y, 1 - p.y) > .035));
@@ -104,7 +182,7 @@ function detect(cv, image) {
       if (frameContacts >= 3 && ScanCore.area(best) > .8 && insetCorner) { best = null; boundaryLimited = true; }
     }
     if (best) {
-      best = ScanCore.expandQuad(best);
+      best = ScanCore.expandQuad(best, fitted ? .003 : .008);
       const evidence = textMask(cv, gray);
       try {
         const tones = [], samples = gray.data, stride = Math.max(1, Math.ceil(Math.max(image.width, image.height) / 120));
@@ -112,7 +190,7 @@ function detect(cv, image) {
           if (includesPoint(best, { x: x / image.width, y: y / image.height })) tones.push(samples[y * image.width + x]);
         }
         tones.sort((a, b) => a - b); const paperTone = tones[Math.floor(tones.length * .85)] || 255;
-        let outside = 0;
+        const outside = [];
         for (const box of evidence.boxes) {
           const points = [{ x: box.x, y: box.y }, { x: box.x + box.width, y: box.y },
             { x: box.x + box.width, y: box.y + box.height }, { x: box.x, y: box.y + box.height }];
@@ -123,19 +201,29 @@ function detect(cv, image) {
               const t = Math.max(0, Math.min(1, ((center.x - a.x) * dx + (center.y - a.y) * dy) / (dx * dx + dy * dy)));
               return Math.hypot(center.x - a.x - t * dx, center.y - a.y - t * dy);
             }));
-            const neighborhood = [], pad = Math.max(5, box.height);
+            const neighborhood = [], exterior = [], pad = Math.max(5, box.height);
             for (let y = Math.max(0, box.y - pad); y < Math.min(image.height, box.y + box.height + pad); y += 3)
-              for (let x = Math.max(0, box.x - pad); x < Math.min(image.width, box.x + box.width + pad); x += 3) neighborhood.push(samples[y * image.width + x]);
+              for (let x = Math.max(0, box.x - pad); x < Math.min(image.width, box.x + box.width + pad); x += 3) {
+                neighborhood.push(samples[y * image.width + x]);
+                if ((x < box.x || x >= box.x + box.width || y < box.y || y >= box.y + box.height)
+                  && !includesPoint(best, { x: x / image.width, y: y / image.height })) exterior.push(samples[y * image.width + x]);
+              }
             neighborhood.sort((a, b) => a - b);
             const surroundingTone = neighborhood[Math.floor(neighborhood.length * .9)] || 0;
+            exterior.sort((a, b) => a - b);
+            const exteriorTone = exterior[Math.floor(exterior.length * .8)] ?? 255;
             // Desk texture is not a reason to keep the entire camera frame. Keep
             // the conservative text guard for bright paper and near-edge glyphs.
             if (distance > .025 && surroundingTone < paperTone * .85) continue;
-            outside++;
+            if (exterior.length >= 8 && exteriorTone < paperTone * .75) continue;
+            outside.push(box);
           }
         }
         // Favor keeping a note/header over a confident-looking inner rectangle.
-        if (outside > 0) { best = null; protectedText = true; }
+        if (outside.length) {
+          best = preserveEdgeMarks(best, outside, image.width, image.height);
+          if (!best) protectedText = true;
+        }
       } finally { evidence.mask.delete(); }
     }
     return { corners: best || ScanCore.fullFrame(), detected: !!best, protectedText, boundaryLimited };
