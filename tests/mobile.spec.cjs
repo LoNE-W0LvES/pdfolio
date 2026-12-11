@@ -22,7 +22,17 @@ test('phone capture reviews an unprocessed crop, estimates A4, exposes settings 
   const shutter=await page.locator('#camera-capture').boundingBox();expect(shutter.height).toBeGreaterThanOrEqual(56);
   await page.screenshot({path:testInfo.outputPath('phone-camera.png')});
   expect((await page.locator('#camera-dialog').boundingBox()).width).toBeGreaterThanOrEqual(389);
-  await page.locator('#camera-capture').click();await expect(page.locator('#scan-dialog')).toBeVisible();await expect(page.locator('#scan-add')).toBeEnabled();
+  await page.locator('#camera-capture').click();await expect(page.locator('#camera-review')).toBeVisible();await expect(page.locator('#camera-next')).toBeEnabled();
+  await expect(page.locator('#camera-review-note')).toHaveText('Edges detected');
+  for(const id of ['discard','more','next']) {
+    const bounds=await page.locator('#camera-'+id).boundingBox();expect(bounds.height).toBeGreaterThanOrEqual(44);
+    expect(bounds.x).toBeGreaterThanOrEqual(0);expect(bounds.x+bounds.width).toBeLessThanOrEqual(391);
+  }
+  await page.screenshot({path:testInfo.outputPath('phone-capture-review.png')});
+  await page.setViewportSize({width:844,height:390});
+  for(const id of ['discard','more','next']) {const b=await page.locator('#camera-'+id).boundingBox();expect(b.y+b.height).toBeLessThanOrEqual(390);}
+  await page.screenshot({path:testInfo.outputPath('phone-landscape-review.png')});await page.setViewportSize({width:390,height:844});
+  await page.locator('#camera-next').click();await expect(page.locator('#scan-dialog')).toBeVisible();await expect(page.locator('#scan-add')).toBeEnabled();
   await expect(page.locator('#scan-photo')).toBeVisible();await expect(page.locator('#scan-page')).not.toBeVisible();
   await expect(page.locator('#scan-tab-settings')).toBeDisabled();await expect(page.locator('#scan-paper-info')).toContainText('A4');
   await expect(page.locator('#scan-add')).toHaveText('Use crop');

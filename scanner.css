@@ -65,16 +65,6 @@
 .import-clean input{accent-color:var(--gold)}
 .drop-ring>.import-clean{margin-top:18px}
 @media(max-width:760px){#view-drop{padding:20px}.drop-ring{padding:36px 20px}.drop-ring>.import-clean{white-space:normal;text-align:left;line-height:1.6;align-items:flex-start}}
-#camera-dialog{margin:auto;width:min(920px,calc(100vw - 24px));height:min(800px,calc(100dvh - 24px));max-height:100dvh;padding:0;border:1px solid var(--border-h);border-radius:14px;background:var(--surface);color:var(--t1);overflow:hidden;font:14px 'Outfit',sans-serif}
-#camera-dialog[open]{display:flex;flex-direction:column}
-#camera-dialog::backdrop{background:#000c;backdrop-filter:blur(6px)}
-.camera-view{flex:1;min-height:100px;background:#08080a;display:flex;align-items:center;justify-content:center;overflow:hidden}
-#camera-video{display:block;width:100%;height:100%;object-fit:contain}
-#camera-status{padding:12px 20px;color:var(--t2);font-size:13px;line-height:1.6}
-#camera-status[data-error=true]{color:#fca5a5}
-#camera-device{max-width:240px;height:33px;background:var(--surface-2);color:var(--t1);border:1px solid var(--border-h);border-radius:6px;padding:4px 8px}
-#camera-dialog button:focus-visible,#camera-device:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
-@media(max-width:760px){#camera-dialog .scan-footer{gap:8px}#camera-dialog .scan-header .scan-sub{display:none}#camera-device{max-width:100%}#camera-status{padding:10px 12px}}
 @media(min-width:761px){#scan-photo{max-width:var(--scan-fit,780px)}}
 @media(max-width:760px){#scan-close span{display:none}.scan-header .logo-mark{width:24px;height:24px;font-size:11px}.scan-header h2{font-size:15px!important}#scan-clear{font-size:11px;padding:0 6px}#scan-close{padding:0 8px}#topbar #btn-add-top,#topbar #btn-open{font-size:0;width:33px;padding:0;gap:0;flex-shrink:0}#file-meta{gap:4px!important}#file-meta .fname{max-width:55px!important}#file-meta .chip{font-size:9px;padding:2px 4px}#topbar .logo{font-size:13px;gap:6px}}
 @media(max-width:760px){#topbar{gap:4px!important}#topbar .logo{font-size:0;gap:0}#topbar .logo-mark{font-size:13px}#file-meta .fname,#hdr-sel{display:none!important}#btn-scan{font-size:11px;padding:0 6px}#btn-camera span{display:none}#btn-camera,#topbar #btn-add-top,#topbar #btn-open{width:30px;padding:0}#scan-dialog .scan-footer .spacer{display:block}}
@@ -84,9 +74,6 @@
 /* Phone layout: horizontal groups, a usable page grid and dedicated editor steps. */
 #scan-dialog .scan-mobile-tab{display:none}
 #camera-dialog [hidden]{display:none!important}
-#camera-light-label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--t2)}
-#camera-light{height:36px;max-width:190px;border:1px solid var(--border-h);border-radius:7px;background:var(--surface-2);color:var(--t1);padding:4px 8px}
-#camera-light:disabled{opacity:.65}
 @media(max-width:760px), (pointer:coarse) and (max-height:600px){
   body .btn{min-height:44px}
   #topbar{height:calc(56px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 10px 0;gap:6px}
@@ -166,16 +153,96 @@
   #scan-dialog>.scan-footer{padding:10px 12px calc(10px + env(safe-area-inset-bottom));flex-wrap:nowrap;gap:8px}
   #scan-dialog>.scan-footer .scan-note{display:none}
   #scan-dialog #scan-add{min-width:150px;min-height:48px;font-size:14px}
-  #camera-dialog{width:100%;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0}
-  #camera-dialog .camera-view{min-height:120px}
-  #camera-dialog .camera-controls{padding:10px 12px calc(12px + env(safe-area-inset-bottom));gap:8px}
-  #camera-dialog #camera-capture{flex-basis:100%;width:100%;min-height:56px;font-size:16px;order:10}
-  #camera-dialog .camera-controls .spacer{display:none}
-  #camera-light,#camera-device{min-height:44px;font-size:16px}
-  #camera-device{flex:1;min-width:100px;max-width:100%}
-  #camera-light-label{font-size:12px;flex:1}
-  #camera-light{max-width:170px;min-width:90px}
-  #camera-dialog #camera-status{max-height:75px;overflow-y:auto;font-size:12px;padding:10px 12px}
 }
 @media(max-width:360px){#topbar .logo{font-size:0;gap:0}#scan-counter{display:none}#scan-dialog .scan-tabs .btn{padding:0 9px}}
-@media(pointer:coarse) and (max-height:500px){#scan-dialog .scan-help{display:none}#scan-dialog .scan-rail{display:none}#scan-dialog .scan-viewport{min-height:80px;padding:20px}#scan-dialog>.scan-header{padding:6px 10px}#scan-dialog .scan-tabs{padding:4px 10px}#scan-dialog>#scan-status{max-height:30px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}#scan-dialog>.scan-footer{padding:6px 10px}#camera-dialog .scan-header{padding:6px 10px}#camera-dialog .camera-controls{padding:6px 10px}#camera-dialog #camera-capture{flex-basis:auto;width:auto;min-width:150px;min-height:48px;margin-left:auto}}
+@media(pointer:coarse) and (max-height:500px){#scan-dialog .scan-help{display:none}#scan-dialog .scan-rail{display:none}#scan-dialog .scan-viewport{min-height:80px;padding:20px}#scan-dialog>.scan-header{padding:6px 10px}#scan-dialog .scan-tabs{padding:4px 10px}#scan-dialog>#scan-status{max-height:30px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}#scan-dialog>.scan-footer{padding:6px 10px}}
+
+/* Camera capture and review share one surface; pages stay in the session until saved. */
+#camera-dialog{margin:auto;width:min(820px,calc(100vw - 24px));max-width:100vw;height:min(920px,calc(100dvh - 24px));max-height:100dvh;padding:0;border:1px solid #303237;border-radius:20px;background:#0e0f11;color:#f5f5f6;overflow:hidden;font:14px 'Outfit',sans-serif;color-scheme:dark}
+#camera-dialog[open]{display:flex;flex-direction:column}
+#camera-dialog::backdrop{background:#000d;backdrop-filter:blur(8px)}
+#camera-dialog button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+#camera-dialog button:disabled{opacity:.35;cursor:default}
+#camera-dialog button:focus-visible{outline:2px solid var(--gold);outline-offset:4px}
+.camera-header{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;gap:12px;padding:12px 16px;background:#0e0f11;flex-shrink:0;z-index:2}
+.camera-header>div{text-align:center}
+.camera-header h2{font-size:15px;font-weight:600;letter-spacing:.2px;margin:0}
+#camera-subtitle{display:block;margin-top:3px;font-size:11px;color:#92969f}
+#camera-dialog .camera-icon{width:44px;height:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:50%;background:#24262b;color:#fff;position:relative}
+#camera-dialog .camera-icon:hover:enabled{background:#34373d}
+#camera-light[data-mode=flash],#camera-light[data-mode=auto]{color:var(--gold)}
+.camera-flash-slash{stroke:#f5f5f6;stroke-width:2.5;paint-order:stroke;filter:drop-shadow(0 0 1px #0e0f11)}
+#camera-light-badge{position:absolute;right:3px;bottom:4px;background:#24262b;font-size:10px;line-height:12px;font-weight:700}
+.camera-view{flex:1;min-height:90px;position:relative;display:flex;align-items:center;justify-content:center;background:#050506;overflow:hidden}
+#camera-video{display:block;width:100%;height:100%;object-fit:contain;min-height:0}
+.camera-frame{position:absolute;inset:10% 9%;pointer-events:none;opacity:.65}
+.camera-frame i{position:absolute;width:26px;height:26px;border:solid #fff;border-width:2px 0 0 2px;border-radius:8px 0 0}
+.camera-frame i:nth-child(2){right:0;transform:rotate(90deg)}.camera-frame i:nth-child(3){right:0;bottom:0;transform:rotate(180deg)}.camera-frame i:nth-child(4){bottom:0;transform:rotate(270deg)}
+.camera-device-bar{position:absolute;bottom:14px;left:0;right:0;display:flex;justify-content:center}
+#camera-dialog .camera-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid #ffffff30;border-radius:25px;padding:6px 12px;min-height:44px;background:#141519dd;color:#fff;font-size:12px;backdrop-filter:blur(8px)}
+.camera-pill svg{width:16px;height:16px}
+.camera-picker{position:absolute;bottom:12px;left:12px;right:12px;max-height:85%;overflow:auto;border:1px solid #3c3f45;background:#191b20f5;border-radius:18px;padding:10px;z-index:3;backdrop-filter:blur(16px)}
+.camera-picker-heading{display:flex;align-items:center;justify-content:space-between;padding:0 4px 8px 10px;font-size:13px;color:#b9bdc6}
+#camera-devices{display:grid;gap:4px}
+#camera-devices button{border:0;border-radius:10px;min-height:48px;padding:10px 16px;text-align:left;background:transparent;color:#fff}
+#camera-devices button[aria-pressed=true]{background:#f6aa181c;color:var(--gold)}
+#camera-devices button[aria-pressed=true]::after{content:'✓';float:right}
+#camera-status{margin:0;min-height:38px;max-height:64px;overflow-y:auto;padding:10px 18px 6px;text-align:center;font-size:12px;line-height:1.5;color:#a8adb6;flex-shrink:0}
+#camera-status[data-error=true]{color:#ffb0a8}
+.camera-controls{padding:0 24px 14px;background:#0e0f11;flex-shrink:0}
+.camera-mode{display:block;text-align:center;font-size:10px;letter-spacing:2px;color:var(--gold);margin:4px 0 14px;font-weight:600}
+.camera-shutter-row{display:grid;grid-template-columns:1fr 100px 1fr;align-items:center;justify-items:center;max-width:440px;margin:auto;gap:16px}
+#camera-dialog #camera-capture{height:76px;width:76px;min-height:76px;border:3px solid #fff;border-radius:50%;padding:4px;background:transparent;display:flex;align-items:center;justify-content:center}
+#camera-capture>span{width:100%;height:100%;background:#fff;border-radius:50%;transition:transform .12s}
+#camera-capture:active:enabled>span{transform:scale(.88)}
+#camera-dialog .camera-flip{height:50px;width:50px}
+.camera-batch{position:relative;width:48px;height:58px;border:1px solid #51545c;border-radius:8px;background:#24262b;color:#bfc3cb;padding:3px;box-shadow:3px -3px 0 #33353b}
+#camera-batch-thumb{display:flex;width:100%;height:100%;align-items:center;justify-content:center;border-radius:4px;overflow:hidden}
+#camera-batch-thumb img{width:100%;height:100%;object-fit:cover}
+#camera-batch-count{position:absolute;right:-8px;bottom:-7px;background:var(--gold);color:#16110a;border-radius:12px;min-width:23px;height:23px;display:grid;place-items:center;font-size:11px;font-weight:700;border:2px solid #0e0f11}
+.camera-alternatives{display:flex;align-items:center;justify-content:center;gap:26px;margin-top:18px;min-height:36px}
+.camera-alternatives button{border:0;background:none;color:#b7bbc4;font-size:12px;min-height:44px;padding:4px 8px}
+.camera-alternatives button:hover{color:#fff}
+.camera-review{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:12px 16px 48px;box-sizing:border-box}
+.camera-still{position:relative;flex-shrink:0;max-width:100%;max-height:100%;background:#24262b;border-radius:4px;overflow:hidden}
+#camera-photo{display:block;width:100%;height:100%;object-fit:contain}
+#camera-edges{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#camera-shade{fill:#0007}
+#camera-outline{fill:#f6aa180b;stroke:var(--gold);stroke-width:3;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+#camera-review-note{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);white-space:nowrap;padding:7px 12px;background:#24262b;border:1px solid #44464c;border-radius:20px;font-size:11px;color:#e2e5eb}
+#camera-review-note[data-detected=true]{color:#acedd0;border-color:#365c4a;background:#172b22}
+#camera-review-note[data-detected=pending]::before{content:'';display:inline-block;width:10px;height:10px;border:1px solid #fff4;border-top-color:var(--gold);border-radius:50%;margin-right:8px;animation:camera-spin .8s linear infinite}
+@keyframes camera-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#camera-review-note[data-detected=pending]::before{animation:none}#camera-capture>span{transition:none}}
+.camera-review-actions{padding:14px 18px 16px;background:#0e0f11;flex-shrink:0;border-top:1px solid #25272c}
+.camera-review-summary{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:14px}
+.camera-review-summary strong{font-size:14px;font-weight:500}.camera-review-summary>span{font-size:11px;color:#989ea8}
+.camera-review-buttons{display:grid;grid-template-columns:1fr 1.3fr 1.1fr;gap:8px}
+#camera-dialog .camera-review-buttons button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:52px;border-radius:12px;font-size:13px;font-weight:500;padding:10px 8px}
+.camera-review-buttons svg{width:18px;height:18px;flex-shrink:0}
+.camera-secondary{border:1px solid #3a3d44;background:#202228;color:#f1f2f4}
+#camera-discard{color:#ffb3a9}
+.camera-primary{background:var(--gold);border:1px solid var(--gold);color:#181109}
+.camera-review-actions>p{text-align:center;color:#8d939f;font-size:11px;margin:12px 0 0;line-height:1.5}
+#camera-dialog[data-view=review] #camera-light{visibility:hidden}
+@media(max-width:760px), (pointer:coarse) and (max-height:600px){
+  #camera-dialog{width:100%;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0}
+  .camera-header{padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
+  .camera-controls{padding:0 20px calc(10px + env(safe-area-inset-bottom))}
+  .camera-review-actions{padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+  #scan-dialog[data-batch-capture=true] .scan-rail{display:flex}
+}
+@media(max-height:500px) and (min-width:600px){
+  #camera-dialog[open]{display:grid;grid-template-columns:minmax(0,1fr) 185px;grid-template-rows:60px minmax(0,1fr) 46px}
+  .camera-header{grid-column:1;grid-row:1;padding:8px 12px}
+  .camera-view{grid-column:1;grid-row:2;min-height:0}
+  #camera-status{grid-column:1;grid-row:3;padding:5px 12px;font-size:11px}
+  .camera-controls{grid-column:2;grid-row:1/-1;padding:20px 10px 10px;display:flex;flex-direction:column;justify-content:center;border-left:1px solid #25272c}
+  .camera-mode{margin:0 0 20px}.camera-shutter-row{grid-template-columns:1fr;gap:20px;display:flex;flex-direction:column}
+  #camera-dialog .camera-shutter-row .camera-batch{order:2}.camera-alternatives{gap:4px;margin:12px 0 0;flex-wrap:wrap}
+  .camera-alternatives button{min-height:36px}
+  .camera-review-actions{grid-column:2;grid-row:1/-1;padding:16px 10px;display:flex;flex-direction:column;justify-content:center;border-left:1px solid #25272c;border-top:0}
+  .camera-review-summary{flex-direction:column;margin-bottom:12px}.camera-review-buttons{grid-template-columns:1fr}
+  .camera-review-actions>p{font-size:10px}.camera-review{padding-top:4px}.camera-device-bar{bottom:6px}
+}
+@media(max-width:360px){.camera-review-buttons{gap:6px}#camera-dialog .camera-review-buttons button{flex-direction:column;gap:5px;font-size:11px}.camera-review-summary>span{font-size:10px}}

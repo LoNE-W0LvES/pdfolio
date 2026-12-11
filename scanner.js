@@ -48,7 +48,7 @@
       </aside>
     </div>
     <div id="scan-status" role="status" aria-live="polite">Ready. Choose document photos to get started.</div>
-    <footer class="scan-footer"><button class="btn" id="scan-retake" hidden>Retake</button><span class="scan-note">Save, then use your usual PDF export controls.</span><span class="spacer"></span><button class="btn gold" id="scan-add">Save changes</button></footer>
+    <footer class="scan-footer"><button class="btn" id="scan-retake" hidden>Capture more</button><span class="scan-note">Save, then use your usual PDF export controls.</span><span class="spacer"></span><button class="btn gold" id="scan-add">Save changes</button></footer>
     <input id="scan-files" type="file" accept="image/*" multiple hidden>`;
   document.body.append(dialog);
   const $ = id => document.getElementById('scan-' + id);
@@ -80,24 +80,89 @@
   dialog.addEventListener('dragover', event => { event.preventDefault(); event.stopPropagation(); });
   dialog.addEventListener('drop', event => { event.preventDefault(); event.stopPropagation(); say('Save or cancel your edits, then drop new files into the workspace.'); });
   const camera = document.createElement('dialog'); camera.id = 'camera-dialog'; camera.setAttribute('aria-labelledby', 'camera-title');
-  camera.innerHTML = `<header class="scan-header"><div><h2 id="camera-title">Photograph a document</h2><p class="scan-sub">Capture, check the crop, then clean the page.</p></div><span class="spacer"></span><button class="btn" id="camera-close" aria-label="Close camera">Close ✕</button></header>
-    <div class="camera-view"><video id="camera-video" autoplay muted playsinline aria-label="Live camera preview"></video></div>
+  const cameraIcon = path => `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  const flashIcon = '<path d="m13 2-9 12h7l-1 8 10-13h-7l1-7Z"/>';
+  camera.innerHTML = `<header class="camera-header"><button class="camera-icon" id="camera-close" aria-label="Close camera">${cameraIcon('<path d="m6 6 12 12M18 6 6 18"/>')}</button><div><h2 id="camera-title">Scan document</h2><span id="camera-subtitle">One page at a time</span></div><button class="camera-icon" id="camera-light" aria-label="Flash unavailable" disabled>${cameraIcon(flashIcon)}<span id="camera-light-badge" aria-hidden="true"></span></button></header>
+    <div class="camera-view"><video id="camera-video" autoplay muted playsinline aria-label="Live camera preview"></video><div class="camera-frame" id="camera-guide" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div class="camera-review" id="camera-review" hidden><div class="camera-still" id="camera-still"><canvas id="camera-photo" aria-label="Captured photo before cleanup"></canvas><svg id="camera-edges" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path id="camera-shade" fill-rule="evenodd"/><polygon id="camera-outline"/></svg></div><span id="camera-review-note">Finding document edges…</span></div>
+      <div class="camera-device-bar" id="camera-device-bar"><button id="camera-device" class="camera-pill" aria-haspopup="true" aria-expanded="false" hidden><span id="camera-device-name">Camera</span>${cameraIcon('<path d="m8 10 4 4 4-4"/>')}</button></div>
+      <section id="camera-picker" class="camera-picker" aria-label="Choose camera" hidden><div class="camera-picker-heading"><span>Choose camera</span><button class="camera-icon" id="camera-picker-close" aria-label="Close camera choices">${cameraIcon('<path d="m7 7 10 10M17 7 7 17"/>')}</button></div><div id="camera-devices"></div></section>
+    </div>
     <p id="camera-status" role="status" aria-live="polite">Starting camera…</p>
-    <footer class="scan-footer camera-controls"><select id="camera-device" aria-label="Choose camera" hidden></select><label id="camera-light-label"><span id="camera-light-name">Flash</span><select id="camera-light" aria-label="Flash or torch" disabled><option value="off">Unavailable</option></select></label><button class="btn" id="camera-native" hidden>Phone camera app</button><button class="btn" id="camera-retry">Retry camera</button><button class="btn" id="camera-file">Choose a photo</button><span class="spacer"></span><button class="btn gold" id="camera-capture" disabled>Capture page</button></footer><input type="file" id="camera-native-file" accept="image/*" capture="environment" hidden>`;
+    <footer class="camera-controls" id="camera-live-controls"><span class="camera-mode">DOCUMENT</span><div class="camera-shutter-row"><button class="camera-batch" id="camera-batch" aria-label="Review captured pages" disabled><span id="camera-batch-thumb">${cameraIcon('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>')}</span><span id="camera-batch-count">0</span></button><button id="camera-capture" aria-label="Capture page" disabled><span></span></button><button class="camera-icon camera-flip" id="camera-switch" aria-label="Switch camera" disabled>${cameraIcon('<path d="M4 8V4h4M20 16v4h-4M4.6 4.6A9 9 0 0 1 21 10M3 14a9 9 0 0 0 16.4 5.4"/><rect x="8" y="8" width="8" height="8" rx="2"/>')}</button></div><div class="camera-alternatives"><button id="camera-file">Photos</button><button id="camera-retry" hidden>Retry camera</button><button id="camera-native" hidden>Camera app</button></div></footer>
+    <footer id="camera-review-actions" class="camera-review-actions" hidden><div class="camera-review-summary"><strong id="camera-review-title">Review this page</strong><span id="camera-review-count"></span></div><div class="camera-review-buttons"><button id="camera-discard" class="camera-secondary">${cameraIcon('<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>')}<span>Discard</span></button><button id="camera-more" class="camera-secondary" disabled>${cameraIcon('<path d="M12 5v14M5 12h14"/>')}<span>Capture more</span></button><button id="camera-next" class="camera-primary" disabled><span>Proceed</span>${cameraIcon('<path d="M5 12h14m-6-6 6 6-6 6"/>')}</button></div><p>You can adjust corners and clean all pages in the next step.</p></footer>
+    <input type="file" id="camera-native-file" accept="image/*" capture="environment" hidden><input type="file" id="camera-photo-file" accept="image/*" hidden>`;
   document.body.append(camera);
   const cam = name => document.getElementById('camera-' + name);
   let cameraStream, cameraRun = 0, cameraFocus, cameraCapturing = false, photoCapture, photoFlash = false, torchAvailable = false, torchOn = false;
+  let cameraDevices = [], selectedCamera = '', selectedFacing = '', lightMode = 'off', lightPreference = 'off', lightModes = ['off'];
+  let captureBatch = [], cameraDraft = null, reviewRun = 0, captureJob = 0, lightChanging = false;
   const cameraStatus = (message, error = false) => { cam('status').textContent = message; cam('status').dataset.error = String(error); };
+  function setCameraView(review) {
+    camera.dataset.view = review ? 'review' : 'live';
+    for (const id of ['review', 'review-actions']) cam(id).hidden = !review;
+    for (const id of ['video', 'guide', 'live-controls', 'device-bar']) cam(id).hidden = review;
+    cam('subtitle').textContent = review ? 'Check your capture' : 'One page at a time';
+    if (!review) cam('more').disabled = cam('next').disabled = true;
+    cam('picker').hidden = true; cam('device').setAttribute('aria-expanded', 'false');
+  }
+  function updateCaptureBatch() {
+    cam('batch-count').textContent = captureBatch.length;
+    cam('batch-count').hidden = !captureBatch.length;
+    cam('batch').disabled = !captureBatch.length || cameraCapturing;
+    cam('batch').setAttribute('aria-label', `Review ${captureBatch.length} captured ${captureBatch.length === 1 ? 'page' : 'pages'}`);
+    const last = captureBatch.at(-1);
+    if (last) { const img = new Image(); img.src = last.scan.thumbnail; img.alt = ''; cam('batch-thumb').replaceChildren(img); }
+    else cam('batch-thumb').innerHTML = cameraIcon('<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>');
+  }
+  function updateFlash() {
+    const available = photoFlash || torchAvailable, next = lightModes[(lightModes.indexOf(lightMode) + 1) % lightModes.length];
+    cam('light').dataset.mode = lightMode;
+    cam('light').setAttribute('aria-pressed', String(lightMode !== 'off'));
+    const name = torchAvailable && !photoFlash ? 'Light' : 'Flash';
+    cam('light').setAttribute('aria-label', available ? `${name} ${lightMode === 'flash' ? 'on' : lightMode}. Switch to ${next === 'flash' ? 'on' : next}` : 'Flash unavailable');
+    cam('light').title = available ? `${name}: ${lightMode === 'flash' ? 'on' : lightMode}${!photoFlash && torchAvailable ? ' (continuous light)' : ''}` : 'Flash unavailable. Use Camera app for native flash controls.';
+    cam('light-badge').textContent = lightMode === 'auto' ? 'A' : '';
+    cam('light').querySelector('svg').innerHTML = flashIcon + (lightMode === 'off' ? '<path class="camera-flash-slash" d="m3 3 18 18"/>' : '');
+  }
   function stopCamera() {
     if (torchOn) cameraStream?.getVideoTracks().forEach(track => { try { track.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {}); } catch (_) {} });
     ++cameraRun; cameraStream?.getTracks().forEach(track => track.stop()); cameraStream = null;
-    photoCapture = null; torchOn = false; photoFlash = false; torchAvailable = false;
-    cam('light').disabled = true; cam('light').replaceChildren(new Option('Unavailable', 'off'));
-    cam('video').srcObject = null; cam('capture').disabled = true; cam('device').disabled = true;
+    photoCapture = null; torchOn = false; photoFlash = false; torchAvailable = false; lightChanging = false;
+    lightMode = 'off'; lightModes = ['off']; cam('light').disabled = true; updateFlash();
+    cam('video').srcObject = null; cam('capture').disabled = true; cam('device').disabled = true; cam('switch').disabled = true;
+  }
+  async function applyLight(mode, run = cameraRun) {
+    if (!cameraStream || !torchAvailable || photoFlash) return;
+    const enabled = mode === 'flash', track = cameraStream.getVideoTracks()[0];
+    await track.applyConstraints({ advanced: [{ torch: enabled }] });
+    if (run !== cameraRun) return;
+    const actual = track.getSettings?.().torch;
+    if (typeof actual === 'boolean' && actual !== enabled) throw new Error('The camera did not change light state.');
+    torchOn = enabled;
+  }
+  function deviceFacing(device) { return /front|user|facetime/i.test(device?.label || '') ? 'user' : /back|rear|environment/i.test(device?.label || '') ? 'environment' : ''; }
+  function renderCameraDevices() {
+    cam('devices').replaceChildren();
+    cameraDevices.forEach((device, index) => {
+      const facing = deviceFacing(device) || (device.deviceId === selectedCamera ? selectedFacing : '');
+      const name = facing === 'user' ? 'Front camera' : facing === 'environment' ? 'Back camera' : `Camera ${index + 1}`;
+      const siblings = cameraDevices.filter(other => deviceFacing(other) === facing);
+      const label = siblings.length > 1 ? `${name} ${siblings.indexOf(device) + 1}` : name;
+      const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
+      button.setAttribute('aria-pressed', String(device.deviceId === selectedCamera));
+      button.onclick = () => { cam('picker').hidden = true; cam('device').setAttribute('aria-expanded', 'false'); startCamera(device.deviceId); };
+      cam('devices').append(button);
+      if (device.deviceId === selectedCamera) cam('device-name').textContent = label;
+    });
+    cam('device').hidden = cameraDevices.length < 2; cam('device').disabled = false;
+    cam('switch').disabled = cameraDevices.length < 2;
+    cam('switch').setAttribute('aria-label', selectedFacing === 'user' ? 'Switch to back camera' : selectedFacing === 'environment' ? 'Switch to front camera' : 'Switch camera');
   }
   async function startCamera(deviceId) {
     stopCamera(); const run = cameraRun;
-    cam('retry').hidden = false; cam('retry').disabled = true; cameraStatus('Allow camera access in your browser to see a live preview.');
+    setCameraView(false); updateCaptureBatch();
+    cam('retry').hidden = false; cam('retry').disabled = true; cameraStatus('Starting camera…');
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access needs HTTPS or localhost in a supported browser.');
       const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
@@ -108,6 +173,8 @@
       cameraStream = stream; const video = cam('video'); video.srcObject = stream; await video.play();
       if (run !== cameraRun || !camera.open) return;
       const track = stream.getVideoTracks()[0];
+      selectedCamera = track.getSettings().deviceId || deviceId || '';
+      selectedFacing = track.getSettings().facingMode || deviceFacing(cameraDevices.find(device => device.deviceId === selectedCamera)) || '';
       let capabilities = {};
       try { capabilities = track.getCapabilities?.() || {}; } catch (_) { /* Camera can still work without optional capability APIs. */ }
       torchAvailable = capabilities.torch === true || (Array.isArray(capabilities.torch) && capabilities.torch.includes(true));
@@ -124,17 +191,20 @@
       }
       if (run !== cameraRun || !camera.open) return;
       photoFlash = fillModes.includes('flash') || fillModes.includes('auto');
-      const lightModes = [new Option(photoFlash || torchAvailable ? 'Off' : 'Unavailable', 'off')];
-      if (fillModes.includes('flash') || (!photoFlash && torchAvailable)) lightModes.push(new Option(photoFlash ? 'On' : 'On · continuous light', 'flash'));
-      if (photoFlash && fillModes.includes('auto')) lightModes.push(new Option('Auto', 'auto'));
-      cam('light-name').textContent = photoFlash ? 'Flash' : torchAvailable ? 'Torch' : 'Flash';
-      cam('light').replaceChildren(...lightModes); cam('light').disabled = !photoFlash && !torchAvailable;
-      cam('light-label').title = photoFlash ? 'Flash fires when the photo is taken.' : torchAvailable ? 'Keeps the camera light on while framing and capturing.' : 'This camera/browser does not expose flash control. The phone camera app may offer it.';
-      cam('native').hidden = !window.matchMedia('(pointer: coarse)').matches && !navigator.maxTouchPoints;
+      lightModes = ['off'];
+      if (fillModes.includes('flash') || (!photoFlash && torchAvailable)) lightModes.push('flash');
+      if (photoFlash && fillModes.includes('auto')) lightModes.push('auto');
+      lightMode = lightModes.includes(lightPreference) ? lightPreference : 'off';
+      if (lightMode !== 'off' && !photoFlash) {
+        try { await applyLight(lightMode, run); } catch (_) { lightMode = 'off'; }
+        if (run !== cameraRun || !camera.open) return;
+      }
+      cam('light').disabled = !photoFlash && !torchAvailable; updateFlash();
       const ready = () => {
         if (run !== cameraRun || !camera.open) return;
-        cam('capture').disabled = !video.videoWidth || !video.videoHeight;
-        if (!cam('capture').disabled) cameraStatus(photoFlash || torchAvailable ? 'Frame the whole page. Capture, then review the crop.' : 'Frame the whole page. Flash is not exposed by this camera/browser; the phone camera app may offer it.');
+        fitCameraGuide();
+        cam('capture').disabled = !video.videoWidth || !video.videoHeight || captureBatch.length >= 30 || lightChanging;
+        cameraStatus(captureBatch.length >= 30 ? '30 pages captured. Tap the page stack to proceed.' : 'Fit the whole page inside the frame.');
       };
       video.onloadeddata = ready; ready();
       stream.getVideoTracks()[0].onended = () => {
@@ -143,12 +213,11 @@
       try {
         const devices = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === 'videoinput');
         if (run !== cameraRun || !camera.open) return;
-        cam('device').replaceChildren(...devices.map((device, index) => new Option(device.label || `Camera ${index + 1}`, device.deviceId)));
-        cam('device').value = stream.getVideoTracks()[0].getSettings().deviceId || devices[0]?.deviceId || '';
-        cam('device').hidden = devices.length < 2; cam('device').disabled = false;
-      } catch (_) { cam('device').hidden = true; }
+        cameraDevices = devices; selectedCamera ||= devices[0]?.deviceId || ''; renderCameraDevices();
+      } catch (_) { cam('device').hidden = true; cam('switch').disabled = true; }
     } catch (error) {
       if (run !== cameraRun || !camera.open) return;
+      if (['NotFoundError', 'OverconstrainedError'].includes(error.name)) selectedCamera = '';
       stopCamera();
       const messages = {
         NotAllowedError: 'Camera permission was denied. Allow camera access in your browser settings, then click Retry camera.',
@@ -161,62 +230,94 @@
   }
   function openCamera() {
     if (camera.open) return;
-    cameraFocus = document.activeElement; camera.showModal(); cameraCapturing = false; startCamera();
+    cameraFocus = document.activeElement; camera.showModal(); cameraCapturing = false; ++captureJob;
+    cam('native').hidden = !window.matchMedia('(pointer: coarse)').matches && !navigator.maxTouchPoints;
+    updateCaptureBatch();
+    if (cameraDraft) reviewCapture(cameraDraft.file);
+    else startCamera(selectedCamera);
   }
   camera.addEventListener('keydown', event => event.stopPropagation());
-  camera.addEventListener('cancel', stopCamera);
-  camera.addEventListener('close', () => { stopCamera(); cameraFocus?.focus(); });
-  cam('close').onclick = () => { stopCamera(); camera.close(); };
-  cam('retry').onclick = () => startCamera();
-  cam('device').onchange = () => startCamera(cam('device').value);
-  cam('light').onchange = async () => {
-    if (!cameraStream || photoFlash || !torchAvailable) return;
-    const run = cameraRun, enabled = cam('light').value === 'flash'; cam('light').disabled = true;
+  camera.addEventListener('cancel', event => {
+    if (!cam('picker').hidden) { event.preventDefault(); cam('picker').hidden = true; cam('device').setAttribute('aria-expanded', 'false'); cam('device').focus(); }
+    else stopCamera();
+  });
+  camera.addEventListener('close', () => { ++reviewRun; stopCamera(); if (!dialog.open) cameraFocus?.focus(); });
+  cam('close').onclick = () => { ++reviewRun; stopCamera(); camera.close(); };
+  cam('retry').onclick = () => startCamera(selectedCamera);
+  cam('device').onclick = () => { cam('picker').hidden = !cam('picker').hidden; cam('device').setAttribute('aria-expanded', String(!cam('picker').hidden)); };
+  cam('picker-close').onclick = () => { cam('picker').hidden = true; cam('device').setAttribute('aria-expanded', 'false'); cam('device').focus(); };
+  cam('switch').onclick = () => {
+    const other = cameraDevices.find(device => device.deviceId !== selectedCamera && deviceFacing(device) && deviceFacing(device) !== selectedFacing)
+      || cameraDevices[(cameraDevices.findIndex(device => device.deviceId === selectedCamera) + 1) % cameraDevices.length];
+    if (other) startCamera(other.deviceId);
+  };
+  cam('light').onclick = async () => {
+    if (!cameraStream || (!photoFlash && !torchAvailable)) return;
+    const run = cameraRun, next = lightModes[(lightModes.indexOf(lightMode) + 1) % lightModes.length]; cam('light').disabled = true;
+    lightChanging = true; cam('capture').disabled = true;
     try {
-      await cameraStream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: enabled }] });
+      await applyLight(next, run);
       if (run !== cameraRun || !camera.open) return;
-      const actual = cameraStream.getVideoTracks()[0].getSettings?.().torch;
-      if (typeof actual === 'boolean' && actual !== enabled) throw new Error('The camera did not change torch state.');
-      torchOn = enabled; cameraStatus(enabled ? 'Torch on. Check the crop after capture.' : 'Torch off.');
-    } catch (_) { if (run === cameraRun && camera.open) { cam('light').value = torchOn ? 'flash' : 'off'; cameraStatus('The browser could not change the light. Try the phone camera app for flash control.', true); } }
-    finally { if (run === cameraRun && camera.open) cam('light').disabled = false; }
+      lightMode = lightPreference = next; updateFlash();
+      cameraStatus(`${photoFlash ? 'Flash' : 'Light'} ${next === 'flash' ? 'on' : next}${!photoFlash && next === 'flash' ? ' · continuous' : ''}.`);
+    } catch (_) { if (run === cameraRun && camera.open) cameraStatus('Could not change the light. Try Camera app for flash controls.', true); }
+    finally { if (run === cameraRun && camera.open) { lightChanging = false; cam('light').disabled = false; cam('capture').disabled = !cam('video').videoWidth || captureBatch.length >= 30; } }
   };
   cam('native').onclick = () => {
     stopCamera(); cam('retry').hidden = false; cam('retry').disabled = false;
-    cameraStatus('Use your phone camera’s flash controls. After taking the photo, review its crop here.');
+    cameraStatus('Take a photo using your camera app, then review it here.');
     cam('native-file').click();
   };
   cam('native-file').onchange = async event => {
     const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
-    stopCamera(); camera.close(); await reviewCapture(file);
+    await reviewCapture(file);
   };
-  cam('file').onclick = () => { stopCamera(); camera.close(); document.getElementById('fi-add').click(); };
+  cam('file').onclick = () => { stopCamera(); cam('photo-file').click(); };
+  cam('photo-file').onchange = cam('native-file').onchange;
+  for (const id of ['native-file', 'photo-file']) cam(id).addEventListener('cancel', () => { if (camera.open) startCamera(selectedCamera); });
   window.addEventListener('pagehide', stopCamera);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && camera.open && !cameraCapturing) { stopCamera(); cam('retry').hidden = false; cam('retry').disabled = false; cameraStatus('Camera paused. Retry to resume the preview.'); }
+    if (document.hidden && camera.open && camera.dataset.view === 'live' && !cameraCapturing) { stopCamera(); cam('retry').hidden = false; cam('retry').disabled = false; cameraStatus('Camera paused. Tap Retry camera to resume.'); }
   });
   cam('capture').onclick = async () => {
     if (cameraCapturing || !cameraStream || !cam('video').videoWidth) return;
-    cameraCapturing = true; const run = cameraRun;
-    cam('capture').disabled = true; cam('device').disabled = true; cam('retry').disabled = true;
+    cameraCapturing = true; const run = cameraRun, job = ++captureJob;
+    cam('picker').hidden = true; cam('device').setAttribute('aria-expanded', 'false');
+    cam('capture').disabled = true; cam('device').disabled = true; cam('switch').disabled = true; cam('retry').disabled = true; cam('batch').disabled = true;
     cam('light').disabled = true;
     try {
       const video = cam('video'), canvas = document.createElement('canvas'); canvas.width = video.videoWidth; canvas.height = video.videoHeight;
       canvas.getContext('2d').drawImage(video, 0, 0);
       let photo;
       if (photoCapture?.takePhoto) {
-        try { photo = await photoCapture.takePhoto(photoFlash ? { fillLightMode: cam('light').value } : undefined); }
-        catch (error) { if (photoFlash && cam('light').value !== 'off') throw new Error('Flash capture failed. Switch flash off, or use the phone camera app.'); }
+        try { photo = await photoCapture.takePhoto(photoFlash ? { fillLightMode: lightMode } : undefined); }
+        catch (error) { if (photoFlash && lightMode !== 'off') throw new Error('Flash capture failed. Switch flash off, or use Camera app.'); }
       }
       photo ||= await blob(canvas, 'image/jpeg', .96); canvas.width = canvas.height = 1;
       if (run !== cameraRun || !camera.open) return;
       if (!window.pdfolioScannerBridge) throw new Error('Workspace tools have not loaded. Check your connection and retry.');
       const file = new File([photo], 'Camera ' + new Date().toISOString().replace(/[:.]/g, '-') + (photo.type === 'image/png' ? '.png' : '.jpg'), { type: photo.type || 'image/jpeg' });
-      stopCamera(); camera.close(); await reviewCapture(file);
+      cameraCapturing = false;
+      await reviewCapture(file);
     } catch (error) {
-      if (camera.open && run === cameraRun) { cameraStatus(error.message, true); cam('capture').disabled = false; cam('device').disabled = false; cam('retry').disabled = false; cam('light').disabled = !photoFlash && !torchAvailable; }
-    } finally { cameraCapturing = false; }
+      if (camera.open && run === cameraRun) { cameraStatus(error.message, true); cam('capture').disabled = false; cam('device').disabled = false; cam('switch').disabled = cameraDevices.length < 2; cam('retry').disabled = false; cam('light').disabled = !photoFlash && !torchAvailable; }
+    } finally { if (job === captureJob) { cameraCapturing = false; updateCaptureBatch(); } }
   };
+  function keepCameraDraft() {
+    if (!cameraDraft?.ready) return false;
+    captureBatch.push({ id: 'capture_' + crypto.randomUUID(), rotation: 0, scan: cameraDraft.scan });
+    cameraDraft = null; ++reviewRun; cam('photo').width = cam('photo').height = 1; updateCaptureBatch(); return true;
+  }
+  cam('discard').onclick = () => { ++reviewRun; cameraDraft = null; cam('photo').width = cam('photo').height = 1; startCamera(selectedCamera); };
+  cam('more').onclick = () => { if (keepCameraDraft()) startCamera(selectedCamera); };
+  async function proceedCaptures() {
+    if (cameraDraft && !keepCameraDraft()) return;
+    if (!captureBatch.length) return;
+    stopCamera(); camera.close();
+    await editPages(captureBatch, { capture: true });
+  }
+  cam('next').onclick = proceedCaptures;
+  cam('batch').onclick = proceedCaptures;
   function failWorker(message) {
     worker?.terminate(); worker = null;
     for (const job of pending.values()) { clearTimeout(job.timer); job.reject(new Error(message)); }
@@ -273,7 +374,8 @@
     $('tab-settings').disabled = busy || noItem || (session.capture && !session.cropConfirmed);
     $('add').disabled = busy || (session.capture && session.cropConfirmed && !session.result);
     const fullFrame = current()?.corners.every((point, index) => Math.hypot(point.x - core.fullFrame()[index].x, point.y - core.fullFrame()[index].y) < .001);
-    $('add').textContent = session.capture ? session.cropConfirmed ? 'Add page' : fullFrame && !current()?.detected ? 'Keep full image' : 'Use crop' : 'Save changes';
+    $('add').textContent = session.capture ? session.cropConfirmed ? session.items.length > 1 ? `Add ${session.items.length} pages` : 'Add page' : fullFrame && !current()?.detected ? 'Keep full image' : 'Use crop' : 'Save changes';
+    if (session.capture && noItem) { $('add').textContent = 'Discard captured pages'; $('add').disabled = busy; }
     for (const input of dialog.querySelectorAll('.scan-settings input,.scan-settings select,.scan-footer input')) input.disabled = busy || (input.closest('#scan-image-settings') && noItem);
     $('orientation').disabled = busy || ['original', 'auto'].includes($('paper').value);
     $('up').disabled = busy || noItem || session.items.indexOf(current()) === 0;
@@ -315,8 +417,9 @@
       corners: entry.scan.corners.map(point => ({ ...point })), settings: { ...entry.scan.settings },
       pageOptions: { ...entry.scan.pageOptions }, rotation: (entry.scan.rotation + entry.rotation) % 360
     }));
-    session.originalIds = entries.map(entry => entry.id); session.view = 'crop'; session.capture = !!options.capture; session.cropConfirmed = !session.capture; session.preparingCapture = session.capture;
+    session.originalIds = entries.map(entry => entry.id); session.view = 'crop'; session.capture = !!options.capture; session.cropConfirmed = !session.capture; session.preparingCapture = false;
     dialog.dataset.capture = String(session.capture); dialog.dataset.panel = 'crop'; $('retake').hidden = !session.capture;
+    dialog.dataset.batchCapture = String(session.capture && entries.length > 1); $('retake').textContent = 'Capture more';
     $('sync').checked = false; $('sync-label').hidden = entries.length < 2; $('sync-help').hidden = entries.length < 2;
     dialog.querySelector('.scan-footer .scan-note').textContent = session.capture ? 'First crop the original photo. Whitening starts after you confirm.' : entries.some(entry => entry.scan.fromPdf)
       ? 'Saving cleanup turns edited PDF pages into scanned images. Other PDF pages keep their text and graphics.'
@@ -325,31 +428,66 @@
     if (current()?.warning) say(current().warning, true);
   }
   async function reviewCapture(file) {
+    if (!camera.open || captureBatch.length >= 30) return;
+    stopCamera(); const run = ++reviewRun, draft = { file, ready: false }; cameraDraft = draft;
+    setCameraView(true); cam('more').disabled = cam('next').disabled = true;
+    cam('photo').width = cam('photo').height = 1; cam('edges').toggleAttribute('hidden', true); cam('still').hidden = true;
+    cam('review-note').textContent = 'Finding document edges…'; cam('review-note').dataset.detected = 'pending';
+    cam('review-title').textContent = 'Review this page';
+    cam('review-count').textContent = `${captureBatch.length + 1} ${captureBatch.length ? 'pages in this session' : 'page in this session'}`;
+    cameraStatus('Checking the original photo before cleanup.');
     let canvas;
-    try { canvas = await decode(file, 1600); }
-    catch (error) { window.pdfolioScannerBridge?.notify(error.message, 'err'); return; }
-    const thumb = document.createElement('canvas');
-    thumb.width = 130; thumb.height = Math.round(canvas.height / canvas.width * 130); thumb.getContext('2d').drawImage(canvas, 0, 0, thumb.width, thumb.height);
-    const scan = { file, thumbnail: thumb.toDataURL('image/jpeg', .65), corners: core.fullFrame(), detected: false, autoCrop: true,
-      rotation: 0, settings: defaults(), pageOptions: defaultPageOptions() };
-    await editPages([{ id: 'capture_' + crypto.randomUUID(), rotation: 0, scan }], { capture: true });
-    const id = session.active;
-    if (!dialog.open) { canvas.width = canvas.height = 1; return; }
-    setBusy(true); say('Finding the paper edges on the original photo…');
     try {
-      const detection = await request('detect', pixels(canvas));
-      if (!dialog.open || session.active !== id) return;
-      Object.assign(current(), detection); drawCorners(); updatePaperInfo();
-      say(detection.detected ? 'Check the proposed crop, adjust the corners, then tap Use crop.' : 'No reliable crop found. Drag the four corners around the paper, or explicitly keep the full image.');
-    } catch (_) { if (dialog.open && session.active === id) say('Automatic detection is unavailable. You can adjust the corners manually before processing.', true); }
-    finally { if (dialog.open && session.active === id) { session.preparingCapture = false; setBusy(false); } canvas.width = canvas.height = 1; }
+      if (file.size > 50 * 1024 * 1024) throw new Error('Choose a photo smaller than 50 MB.');
+      canvas = await decode(file, 1600);
+      if (run !== reviewRun || !camera.open) return;
+      const photo = cam('photo'); photo.width = canvas.width; photo.height = canvas.height; photo.getContext('2d').drawImage(canvas, 0, 0);
+      cam('still').hidden = false;
+      cam('still').style.aspectRatio = `${canvas.width} / ${canvas.height}`; fitCameraReview();
+      let detection;
+      try { detection = await request('detect', pixels(canvas)); }
+      catch (_) { detection = { corners: core.fullFrame(), detected: false }; }
+      if (run !== reviewRun || !camera.open) return;
+      const thumb = document.createElement('canvas'); thumb.width = 130; thumb.height = Math.round(canvas.height / canvas.width * 130);
+      thumb.getContext('2d').drawImage(canvas, 0, 0, thumb.width, thumb.height);
+      draft.scan = { file, thumbnail: thumb.toDataURL('image/jpeg', .65), ...detection, autoCrop: true,
+        rotation: 0, settings: defaults(), pageOptions: defaultPageOptions() }; draft.ready = true;
+      const points = detection.corners.map(p => `${p.x * 1000},${p.y * 1000}`);
+      cam('outline').setAttribute('points', points.join(' '));
+      cam('shade').setAttribute('d', 'M0,0 H1000 V1000 H0 Z M' + points.join(' L') + ' Z');
+      cam('edges').toggleAttribute('hidden', false);
+      cam('review-note').textContent = detection.detected ? 'Edges detected' : 'Adjust corners in the next step';
+      cam('review-note').dataset.detected = String(detection.detected);
+      cam('more').disabled = cam('next').disabled = false;
+      cameraStatus(detection.detected ? 'Keep this page, capture another, or proceed to crop and cleanup.' : 'The page edges need a manual check. You can adjust them after Proceed.');
+    } catch (error) {
+      if (run === reviewRun && camera.open) { cameraDraft = null; await startCamera(selectedCamera); cameraStatus(error.message, true); }
+    } finally { if (canvas) canvas.width = canvas.height = 1; }
   }
+  function fitCameraReview() {
+    const photo = cam('photo'), review = cam('review');
+    if (!photo.width || review.hidden) return;
+    cam('still').style.width = Math.max(1, Math.min(review.clientWidth - 32, (review.clientHeight - 60) * photo.width / photo.height)) + 'px';
+  }
+  function fitCameraGuide() {
+    const video = cam('video'), view = camera.querySelector('.camera-view');
+    if (!video.videoWidth || camera.dataset.view !== 'live') return;
+    const width = Math.min(view.clientWidth, view.clientHeight * video.videoWidth / video.videoHeight) * .84;
+    const height = width * video.videoHeight / video.videoWidth;
+    Object.assign(cam('guide').style, { inset: 'auto', width: width + 'px', height: height + 'px', left: (view.clientWidth - width) / 2 + 'px', top: (view.clientHeight - height) / 2 + 'px' });
+  }
+  new ResizeObserver(fitCameraReview).observe(cam('review'));
+  new ResizeObserver(fitCameraGuide).observe(camera.querySelector('.camera-view'));
   function confirmCaptureCrop() {
     if (session.busy || !session.source) return;
     session.cropConfirmed = true; session.view = 'result'; dialog.dataset.panel = 'result';
     showViews(); updateControls(); say('Cropping first, then cleaning the page…'); schedulePreview();
   }
-  $('retake').onclick = () => { dialog.close(); setTimeout(openCamera, 0); };
+  $('retake').onclick = () => {
+    captureBatch = session.items.map(item => ({ id: item.id, rotation: 0,
+      scan: { ...item, corners: item.corners.map(p => ({ ...p })), settings: { ...item.settings }, pageOptions: { ...item.pageOptions } } }));
+    updateCaptureBatch(); dialog.close(); setTimeout(openCamera, 0);
+  };
   function renderList() {
     $('list').replaceChildren();
     session.items.forEach((item, index) => {
@@ -588,6 +726,9 @@
   }
   async function saveChanges() {
     if (session.busy) return;
+    if (session.capture && !session.items.length) {
+      captureBatch = captureBatch.filter(entry => !session.originalIds.includes(entry.id)); updateCaptureBatch(); dialog.close(); return;
+    }
     if (session.capture && !session.cropConfirmed) { confirmCaptureCrop(); return; }
     setBusy(true); ++session.revision; clearTimeout(previewTimer);
     try {
@@ -599,7 +740,10 @@
         const scan = { ...item, pageOptions: { ...options }, warning: undefined };
         edits.push({ id: item.id, bytes, scan });
       }
-      if (session.capture) await window.pdfolioScannerBridge.addScans(edits);
+      if (session.capture) {
+        await window.pdfolioScannerBridge.addScans(edits);
+        captureBatch = captureBatch.filter(entry => !session.originalIds.includes(entry.id)); updateCaptureBatch();
+      }
       else await window.pdfolioScannerBridge.savePhotos(edits, session.originalIds);
       dialog.close();
     } catch (error) { say(error.message, true); }
