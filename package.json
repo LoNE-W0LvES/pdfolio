@@ -1,0 +1,19 @@
+{
+  "name": "pdfolio",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Private browser PDF manager and document scanner",
+  "license": "MIT",
+  "scripts": {
+    "start": "node tests/server.cjs --preview",
+    "test": "node --test tests/geometry.test.cjs && playwright test",
+    "test:browser": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@techstark/opencv-js": "4.12.0-release.1",
+    "jszip": "3.10.1",
+    "pdf-lib": "1.17.1",
+    "pdfjs-dist": "4.10.38"
+  }
+}

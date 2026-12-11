@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>PDFolio — Page Manager</title>
+<link rel="stylesheet" href="scanner.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <style>
@@ -272,7 +272,7 @@ kbd{background:var(--surface-2);border:1px solid var(--border-h);border-radius:4
   </button>
   <button class="btn" id="btn-open">
     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-    Open PDF
+    Open Files
   </button>
 </div>
 
@@ -284,11 +284,12 @@ kbd{background:var(--surface-2);border:1px solid var(--border-h);border-radius:4
         <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#f5a623" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="12" x2="12" y2="17"/><line x1="9.5" y1="14.5" x2="14.5" y2="14.5"/></svg>
       </div>
       <div class="drop-title">Drop PDF or images here</div>
-      <div class="drop-sub">Thumbnail every page, reorder, group, duplicate, rotate,<br>and export as single or individual PDFs.</div>
+      <div class="drop-sub">Photos are automatically cropped and cleaned.<br>Organize photos and PDF pages together, then export.</div>
       <button class="btn gold" id="btn-browse">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
         Browse Files
       </button>
+      <label class="import-clean"><input type="checkbox" id="auto-clean-start" checked>Auto-clean images and scanned PDFs on import</label>
     </div>
   </div>
 
@@ -323,6 +324,8 @@ kbd{background:var(--surface-2);border:1px solid var(--border-h);border-radius:4
             <button class="btn" id="btn-all">Select All</button>
             <button class="btn" id="btn-none">Deselect All</button>
             <button class="btn" id="btn-inv">Invert</button>
+            <button class="btn" id="btn-scan-edit" disabled>Scan / Adjust</button>
+            <label class="import-clean"><input type="checkbox" id="auto-clean-imports" checked>Auto-clean imports</label>
             <button class="btn" id="btn-rot-ccw" title="Rotate active pages 90° CCW">↺ Left</button>
             <button class="btn" id="btn-rot-cw" title="Rotate active pages 90° CW">↻ Right</button>
             <button class="btn" id="btn-rev" title="Reverse page order">Reverse Order</button>
@@ -436,11 +439,13 @@ kbd{background:var(--surface-2);border:1px solid var(--border-h);border-radius:4
 <input type="file" id="fi" accept=".pdf,image/*" multiple style="display:none">
 <input type="file" id="fi-add" accept=".pdf,image/*" multiple style="display:none">
 
-<script>
+<script type="module">
+import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs';
+window.pdfjsLib = pdfjsLib;
 /* ── WORKER SETUP ── */
 if (window.pdfjsLib) {
   try {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.worker.min.mjs';
   } catch (e) {
     console.warn('Worker configuration skipped:', e);
   }
@@ -525,206 +530,117 @@ fiAdd.addEventListener('change', async e => {
   fiAdd.value = '';
 });
 
-/* Convert any browser-supported image to standard PDF bytes */
-async function imageToPdfBytes(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = async () => {
-        try {
-          const cv = document.createElement('canvas');
-          cv.width = img.naturalWidth || img.width;
-          cv.height = img.naturalHeight || img.height;
-          const ctx = cv.getContext('2d');
-          ctx.drawImage(img, 0, 0);
-          cv.toBlob(async blob => {
-            try {
-              if (!blob) throw new Error('Canvas conversion failed');
-              const pngBytes = await blob.arrayBuffer();
-              const { PDFDocument } = PDFLib;
-              const pdfDoc = await PDFDocument.create();
-              const embedded = await pdfDoc.embedPng(pngBytes);
-              const page = pdfDoc.addPage([embedded.width, embedded.height]);
-              page.drawImage(embedded, { x: 0, y: 0, width: embedded.width, height: embedded.height });
-              const pdfBytes = await pdfDoc.save();
-              resolve(pdfBytes);
-            } catch (err) { reject(err); }
-          }, 'image/png');
-        } catch (err) { reject(err); }
-      };
-      img.onerror = () => reject(new Error('Failed to load image: ' + file.name));
-      img.src = reader.result;
-    };
-    reader.onerror = () => reject(new Error('Failed to read file: ' + file.name));
-    reader.readAsDataURL(file);
-  });
-}
-
-/* ── LOAD INITIAL FILES ── */
-async function loadFiles(files, isInitial = true) {
-  if (!files.length) return;
-  showView('load');
-  const msg = document.getElementById('loading-msg');
-  msg.textContent = 'Reading files…';
-
-  try {
-    if (isInitial) {
-      // Clean up previous documents
-      Object.values(sources).forEach(s => {
-        try { s.pdfjsDoc?.destroy?.(); } catch (e) {}
-      });
-      sources = {};
-      groups.forEach(g => {
-        g.pages.clear();
-        g.orderedPages = [];
-        g.customOrdered = false;
-      });
-      pageOrder = [];
-      originalOrder = [];
-      lastSel = null;
-      orderDirty = false;
-    }
-
-    for (let fIdx = 0; fIdx < files.length; fIdx++) {
-      const file = files[fIdx];
-      msg.textContent = `Reading ${file.name} (${fIdx + 1}/${files.length})…`;
-      const srcId = 'src_' + Math.random().toString(36).slice(2, 9);
-      let bytes, pdfjsDoc;
-
-      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
-        bytes = await file.arrayBuffer();
-        try {
-          pdfjsDoc = await pdfjsLib.getDocument({
-            data: bytes.slice(0),
-            cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
-            cMapPacked: true
-          }).promise;
-        } catch (pdfErr) {
-          if (pdfErr.name === 'PasswordException') {
-            const pwd = prompt(`"${file.name}" is password-protected. Enter password:`);
-            if (!pwd) continue;
-            pdfjsDoc = await pdfjsLib.getDocument({
-              data: bytes.slice(0),
-              password: pwd,
-              cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
-              cMapPacked: true
-            }).promise;
-          } else throw pdfErr;
-        }
-      } else if (file.type.startsWith('image/')) {
-        bytes = await imageToPdfBytes(file);
-        pdfjsDoc = await pdfjsLib.getDocument({
-          data: bytes.slice(0),
-          cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
-          cMapPacked: true
-        }).promise;
-      } else {
-        continue;
-      }
-
-      sources[srcId] = { bytes, pdfjsDoc, name: file.name };
-      for (let i = 1; i <= pdfjsDoc.numPages; i++) {
-        const pid = 'p_' + Math.random().toString(36).slice(2, 9);
-        pageOrder.push({
-          id: pid,
-          srcId,
-          pgNum: i,
-          rotation: 0
-        });
-        originalOrder.push(pid);
-      }
-    }
-
-    if (!pageOrder.length) {
-      throw new Error('No valid pages found in the selected file(s)');
-    }
-
-    updateHeaderMeta();
-    showView('pages');
-    hintbar.style.display = 'flex';
-    btnAddTop.style.display = 'inline-flex';
-    btnResetOrd.style.display = 'none';
-
-    renderSidebar();
-    await renderGrid();
-    syncUI();
-  } catch (err) {
-    showView(pageOrder.length ? 'pages' : 'drop');
-    showToast('Failed to load: ' + err.message, 'err');
+/* One import pipeline: PDFs stay intact; photos become cleaned document pages. */
+let importBusy = false;
+let autoProcessImports = true;
+for (const id of ['auto-clean-start', 'auto-clean-imports']) document.getElementById(id).addEventListener('change', event => {
+  autoProcessImports = event.target.checked;
+  for (const inputId of ['auto-clean-start', 'auto-clean-imports']) document.getElementById(inputId).checked = autoProcessImports;
+});
+const isPhotoFile = file => file.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp|gif|avif|heic|heif|svg)$/i.test(file.name);
+async function recipeForPdfPage(record, pgNum, pageRotation = 0) {
+  const original = await record.pdfjsDoc.getPage(pgNum);
+  const rotation = ((original.rotate || 0) + (pageRotation || 0)) % 360;
+  const physical = original.getViewport({ scale: 1, rotation });
+  let scale = Math.min(300 / 72, 4096 / Math.max(physical.width, physical.height));
+  const operators = await original.getOperatorList();
+  const images = operators.fnArray.map((fn, index) => fn === pdfjsLib.OPS.paintImageXObject ? operators.argsArray[index] : null).filter(Boolean);
+  const hasText = operators.fnArray.some(fn => fn === pdfjsLib.OPS.showText || fn === pdfjsLib.OPS.showSpacedText || fn === pdfjsLib.OPS.nextLineShowText || fn === pdfjsLib.OPS.nextLineSetSpacingShowText);
+  if (images.length === 1 && !hasText && images[0][1] > 0 && images[0][2] > 0) {
+    // A photographed PDF page already has a fixed pixel budget. Slight
+    // oversampling smooths its edges; rendering it at 300 DPI only bloats files.
+    const nativeScale = Math.max(images[0][1], images[0][2]) / Math.max(physical.width, physical.height);
+    scale = Math.min(scale, Math.max(1, nativeScale * 1.25));
   }
+  const viewport = original.getViewport({ scale, rotation }), canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width); canvas.height = Math.ceil(viewport.height);
+  await original.render({ canvasContext: canvas.getContext('2d'), viewport, background: 'rgb(255,255,255)' }).promise;
+  const image = await new Promise((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error('Could not prepare the PDF page.')), 'image/png'));
+  canvas.width = canvas.height = 1;
+  const file = new File([image], record.name.replace(/\.pdf$/i, '') + ' - page ' + pgNum + '.png', { type: 'image/png' });
+  const scan = await window.pdfolioScanner.prepareRecipe(file);
+  scan.fromPdf = true;
+  scan.pageOptions = { paper: 'custom', width: physical.width * 25.4 / 72, height: physical.height * 25.4 / 72,
+    orientation: 'portrait', margin: 0, dpi: 300 };
+  return scan;
 }
-
-/* ── ADD FILES TO EXISTING WORKSPACE ── */
-async function addFiles(files) {
-  showView('load');
-  const msg = document.getElementById('loading-msg');
-  msg.textContent = 'Adding pages…';
-
-  try {
-    let addedCount = 0;
-    for (let fIdx = 0; fIdx < files.length; fIdx++) {
-      const file = files[fIdx];
-      msg.textContent = `Processing ${file.name} (${fIdx + 1}/${files.length})…`;
-      const srcId = 'src_' + Math.random().toString(36).slice(2, 9);
-      let bytes, pdfjsDoc;
-
-      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
-        bytes = await file.arrayBuffer();
-        try {
-          pdfjsDoc = await pdfjsLib.getDocument({
-            data: bytes.slice(0),
-            cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
-            cMapPacked: true
-          }).promise;
-        } catch (pdfErr) {
-          if (pdfErr.name === 'PasswordException') {
-            const pwd = prompt(`"${file.name}" is password-protected. Enter password:`);
-            if (!pwd) continue;
-            pdfjsDoc = await pdfjsLib.getDocument({
-              data: bytes.slice(0),
-              password: pwd,
-              cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
-              cMapPacked: true
-            }).promise;
-          } else throw pdfErr;
-        }
-      } else if (file.type.startsWith('image/')) {
-        bytes = await imageToPdfBytes(file);
-        pdfjsDoc = await pdfjsLib.getDocument({
-          data: bytes.slice(0),
-          cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
-          cMapPacked: true
-        }).promise;
-      } else {
-        continue;
-      }
-
-      sources[srcId] = { bytes, pdfjsDoc, name: file.name };
-      for (let i = 1; i <= pdfjsDoc.numPages; i++) {
-        const pid = 'p_' + Math.random().toString(36).slice(2, 9);
-        pageOrder.push({
-          id: pid,
-          srcId,
-          pgNum: i,
-          rotation: 0
-        });
-        originalOrder.push(pid);
-        addedCount++;
-      }
-    }
-
-    showToast(`✓ Added ${addedCount} page${addedCount !== 1 ? 's' : ''}`, 'ok');
-  } catch (err) {
-    showToast('Add Error: ' + err.message, 'err');
+async function prepareSource(file) {
+  let bytes, scan;
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) bytes = await file.arrayBuffer();
+  else if (isPhotoFile(file)) {
+    ({ bytes, scan } = await window.pdfolioScanner.prepareImage(file, { autoProcess: autoProcessImports }));
+  } else return null;
+  const options = { data: bytes.slice(0), cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/cmaps/', cMapPacked: true };
+  let pdfjsDoc;
+  try { pdfjsDoc = await pdfjsLib.getDocument(options).promise; }
+  catch (error) {
+    if (error.name !== 'PasswordException') throw error;
+    const password = prompt('Enter the password for ' + file.name + ':');
+    if (!password) return null;
+    pdfjsDoc = await pdfjsLib.getDocument({ ...options, data: bytes.slice(0), password }).promise;
   }
-
-  updateHeaderMeta();
-  showView('pages');
-  await renderGrid();
-  syncUI();
-  renderSidebar();
+  const record = { bytes, pdfjsDoc, name: file.name, scan, pageScans: {} };
+  if (!scan && autoProcessImports) {
+    try {
+      for (let pgNum = 1; pgNum <= pdfjsDoc.numPages; pgNum++) {
+        const page = await pdfjsDoc.getPage(pgNum), operators = await page.getOperatorList();
+        const hasImage = operators.fnArray.some(fn => fn === pdfjsLib.OPS.paintImageXObject || fn === pdfjsLib.OPS.paintInlineImageXObject);
+        const hasText = operators.fnArray.some(fn => fn === pdfjsLib.OPS.showText || fn === pdfjsLib.OPS.showSpacedText || fn === pdfjsLib.OPS.nextLineShowText || fn === pdfjsLib.OPS.nextLineSetSpacingShowText);
+        if (!hasImage || hasText) continue;
+        document.getElementById('loading-msg').textContent = 'Auto-cleaning ' + file.name + ' · page ' + pgNum + '/' + pdfjsDoc.numPages + '…';
+        const scan = await recipeForPdfPage(record, pgNum);
+        const prepared = await window.pdfolioScanner.processRecipe(scan);
+        const rendered = await pdfjsLib.getDocument({ data: prepared.bytes.slice(0) }).promise;
+        record.pageScans[pgNum] = { ...prepared, pdfjsDoc: rendered, name: file.name + ' / page ' + pgNum };
+      }
+    } catch (error) {
+      Object.values(record.pageScans).forEach(page => page.pdfjsDoc.destroy()); pdfjsDoc.destroy(); throw error;
+    }
+  }
+  return record;
 }
+async function importWorkspaceFiles(files, replace = false) {
+  if (!files.length) return false;
+  if (importBusy) { showToast('Wait for the current files to finish importing.', 'err'); return false; }
+  importBusy = true; showView('load');
+  const staged = [];
+  try {
+    const photos = files.filter(isPhotoFile);
+    if (photos.length > 30) throw new Error('Import up to 30 photos at a time.');
+    for (let i = 0; i < files.length; i++) {
+      document.getElementById('loading-msg').textContent = 'Reading / cleaning ' + files[i].name + ' (' + (i + 1) + '/' + files.length + ')…';
+      const record = await prepareSource(files[i]); if (record) staged.push(record);
+    }
+    if (!staged.length) throw new Error('No supported pages found.');
+    // Validate every new file before replacing the existing workspace.
+    if (replace) {
+      Object.values(sources).forEach(record => record.pdfjsDoc?.destroy()); sources = {};
+      groups.forEach(group => { group.pages.clear(); group.orderedPages = []; group.customOrdered = false; });
+      pageOrder = []; originalOrder = []; lastSel = null; orderDirty = false;
+    }
+    for (const record of staged) {
+      const originalId = 'src_' + crypto.randomUUID(); let usesOriginal = false;
+      for (let pgNum = 1; pgNum <= record.pdfjsDoc.numPages; pgNum++) {
+        const scanned = record.pageScans?.[pgNum], srcId = scanned ? 'src_' + crypto.randomUUID() : originalId;
+        sources[srcId] = scanned || record; usesOriginal ||= !scanned;
+        const id = 'p_' + crypto.randomUUID(); pageOrder.push({ id, srcId, pgNum: scanned ? 1 : pgNum, rotation: 0 }); originalOrder.push(id);
+      }
+      if (!usesOriginal) record.pdfjsDoc.destroy();
+      record.pageScans = undefined;
+    }
+    updateHeaderMeta(); showView('pages'); hintbar.style.display = 'flex'; btnAddTop.style.display = 'inline-flex';
+    if (replace) btnResetOrd.style.display = 'none';
+    renderSidebar(); await renderGrid(); syncUI();
+    const warning = Object.values(sources).find(record => record.scan?.warning)?.scan.warning;
+    showToast(warning || 'Files imported. Use Scan / Adjust to refine any page.', warning ? 'err' : 'ok');
+    return true;
+  } catch (error) {
+    staged.filter(record => !Object.values(sources).includes(record)).forEach(record => { record.pdfjsDoc?.destroy(); Object.values(record.pageScans || {}).forEach(page => page.pdfjsDoc.destroy()); });
+    showView(pageOrder.length ? 'pages' : 'drop'); showToast('Import failed: ' + error.message, 'err'); return false;
+  } finally { importBusy = false; }
+}
+async function loadFiles(files, isInitial = true) { return importWorkspaceFiles(files, isInitial); }
+async function addFiles(files) { return importWorkspaceFiles(files, false); }
 
 function updateHeaderMeta() {
   const total = pageOrder.length;
@@ -757,6 +673,7 @@ const ring = document.getElementById('drop-ring');
 
 ring.addEventListener('drop', async e => {
   e.preventDefault();
+  e.stopPropagation();
   const files = [...(e.dataTransfer.files || [])];
   if (files.length) await loadFiles(files, true);
   else showToast('Please drop a PDF or image file', 'err');
@@ -943,6 +860,12 @@ function makeCard(pgObj, index) {
   `;
 
   updateCardMarks(card, pgObj.id);
+  if (src) {
+    const edit = document.createElement('button'); edit.className = 'scan-page-edit'; edit.textContent = 'Scan / Adjust';
+    edit.title = src.scan ? (src.scan.warning || (src.scan.detected ? 'Adjust crop, cleanup and paper size' : 'Check the document crop; no clear boundary was found')) : 'Crop and clean this PDF page';
+    edit.onclick = event => { event.stopPropagation(); editDocumentPages([pgObj.id]); };
+    card.querySelector('.pfoot').insertBefore(edit, card.querySelector('.pnum'));
+  }
 
   /* Action buttons */
   card.querySelector('.rot-ccw').onclick = e => {
@@ -1191,6 +1114,7 @@ function syncUI() {
   const totalSel = groups.reduce((acc, g) => acc + g.pages.size, 0);
   const hasPages = pageOrder.length > 0;
   const has = totalSel > 0;
+  document.getElementById('btn-scan-edit').disabled = !hasPages;
 
   document.getElementById('btn-export').disabled = !has;
   document.getElementById('btn-del').disabled = !ag.pages.size;
@@ -1967,6 +1891,7 @@ function triggerBlobDownload(blob, filename) {
 
 /* ── KEYBOARD SHORTCUTS ── */
 document.addEventListener('keydown', e => {
+  if (document.getElementById('scan-dialog')?.open || document.getElementById('camera-dialog')?.open) return;
   // Prevent hijacking shortcuts when typing in inputs/prompts
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.target.isContentEditable) {
     return;
@@ -2020,6 +1945,68 @@ function showToast(msg, type) {
   clearTimeout(toastTmr);
   toastTmr = setTimeout(() => { t.className = ''; }, 3200);
 }
+// The scanner edits page records in this workspace; all exports use the existing tools.
+let preparingScans = false;
+async function editDocumentPages(ids) {
+  if (preparingScans) return;
+  const pages = pageOrder.filter(page => ids.includes(page.id));
+  if (!pages.length) { showToast('Choose a page to adjust.', 'err'); return; }
+  if (pages.length > 30) { showToast('Adjust up to 30 pages at a time. Select a smaller batch.', 'err'); return; }
+  preparingScans = true;
+  try {
+    const entries = [];
+    for (let i = 0; i < pages.length; i++) {
+      const page = pages[i], record = sources[page.srcId];
+      showToast(`Preparing page ${i + 1}/${pages.length} for editing…`, 'ok'); prog((i / pages.length) * 100);
+      if (record.scan) entries.push({ id: page.id, rotation: page.rotation, scan: record.scan });
+      else {
+        entries.push({ id: page.id, rotation: 0, scan: await recipeForPdfPage(record, page.pgNum, page.rotation) });
+      }
+    }
+    await window.pdfolioScanner.editPages(entries);
+  } catch (error) { showToast(error.message, 'err'); }
+  finally { preparingScans = false; prog(-1); }
+}
+window.pdfolioScannerBridge = {
+  importFiles: files => importWorkspaceFiles(files, false),
+  async savePhotos(edits, originalIds) {
+    if (originalIds.some(id => !getPageById(id))) throw new Error('A page was removed while editing. Reopen Scan / Adjust.');
+    const staged = [];
+    try {
+      for (const edit of edits) {
+        const pdfjsDoc = await pdfjsLib.getDocument({ data: edit.bytes.slice(0) }).promise;
+        staged.push({ ...edit, pdfjsDoc });
+      }
+    } catch (error) { staged.forEach(edit => edit.pdfjsDoc.destroy()); throw error; }
+    const kept = new Set(edits.map(edit => edit.id));
+    const removed = new Set(originalIds.filter(id => !kept.has(id)));
+    for (const edit of staged) {
+      const page = getPageById(edit.id), srcId = 'scan_' + crypto.randomUUID();
+      sources[srcId] = { bytes: edit.bytes, pdfjsDoc: edit.pdfjsDoc, name: edit.scan.file.name, scan: edit.scan };
+      page.srcId = srcId; page.pgNum = 1; page.rotation = 0;
+    }
+    // Reordering these photos keeps unrelated PDF pages in their existing positions.
+    const replacements = edits.map(edit => getPageById(edit.id)); let next = 0;
+    pageOrder = pageOrder.filter(page => !removed.has(page.id)).map(page => originalIds.includes(page.id) ? replacements[next++] : page);
+    originalOrder = originalOrder.filter(id => !removed.has(id));
+    orderDirty = pageOrder.some((page, index) => originalOrder[index] !== page.id);
+    btnResetOrd.style.display = orderDirty ? 'inline-flex' : 'none';
+    groups.forEach(group => {
+      removed.forEach(id => group.pages.delete(id)); group.orderedPages = group.orderedPages.filter(id => !removed.has(id));
+    });
+    const used = new Set(pageOrder.map(page => page.srcId));
+    for (const [id, record] of Object.entries(sources)) if (!used.has(id)) { record.pdfjsDoc.destroy(); delete sources[id]; }
+    syncAllGroupsWithPageOrder(); updateHeaderMeta(); showView(pageOrder.length ? 'pages' : 'drop');
+    renderSidebar(); await renderGrid(); syncUI();
+    showToast('Pages updated. Use Export Selected to create your PDF.', 'ok');
+  }
+};
+document.getElementById('btn-scan-edit').onclick = () => {
+  const selected = getActiveGroup().pages;
+  editDocumentPages(pageOrder.filter(page => !selected.size || selected.has(page.id)).map(page => page.id));
+};
 </script>
+<script src="scanner-core.js"></script>
+<script src="scanner.js"></script>
 </body>
 </html>

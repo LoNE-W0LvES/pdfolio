@@ -1,4 +1,4 @@
-# PDFolio — Visual PDF Page Manager & Assembly Tool
+# PDFolio — Document Scanner & Visual PDF Manager
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-gold?style=for-the-badge&logo=github)](https://lone-w0lves.github.io/pdfolio/)
 [![Client-Side Privacy](https://img.shields.io/badge/Privacy-100%25%20Client--Side-brightgreen?style=for-the-badge)](https://lone-w0lves.github.io/pdfolio/)
@@ -6,11 +6,29 @@
 
 A high-performance, private, client-side web application for organizing, reordering, grouping, rotating, duplicating, and assembling PDF pages with zero server uploads.
 
+Import PDFs and document photos together through **Browse Files**, **Open Files**, **Add Files**, or drag and drop. With **Auto-clean imports** enabled (the default), image files and image-only scanned PDF pages are automatically cropped, cleaned, straightened, and added to the same page grid. Digital PDF pages containing text keep their original content. **Scan / Adjust** works on both photo and PDF pages; grouping, assembly, and PDF export use the usual PDFolio controls. **Camera** opens a live preview and captured photos enter the same import pipeline.
+
 🔗 **Live Website**: [https://lone-w0lves.github.io/pdfolio/](https://lone-w0lves.github.io/pdfolio/)
 
 ---
 
 ## ✨ Features
+
+- **📷 Document Scanner**:
+  - Automatic document boundary detection with OpenCV.js, using both edges and light/dark segmentation.
+  - Four draggable crop corners with a magnifier and keyboard adjustment. Auto-crop leaves extra room and falls back to the full image when a candidate would exclude text or a folded/off-frame corner would distort the page.
+  - Perspective correction, automatic text-based deskew, and 90° rotation, with an original-photo comparison. Deskew expands the output canvas with white space rather than clipping rotated content.
+  - **Document · white paper** is the default: estimates paper illumination, whitens the background, and automatically sets the dark end from printed ink for clearer text.
+  - Clean color, grayscale, adaptive black & white, and original-color alternatives for different content.
+  - Adjustable brightness, contrast, shadow reduction, paper whitening, ink strength, sharpening, and text threshold.
+  - A4, A5, US Letter, US Legal, image-sized, or custom paper dimensions in millimeters; orientation, margins, and 150/200/300 DPI controls.
+  - Live page-layout preview. The document fits the chosen page without stretching or clipping.
+  - Batch reordering/removal and a **Sync settings across selected pages** checkbox for live edits to appearance and paper options. Each page keeps its own corners and computed text angle; Free size is calculated independently from each crop.
+  - Automatic cleanup of images and image-only PDF scan pages, with an import checkbox to keep originals unprocessed when desired, a **Scan / Adjust** button on every page, and batch editing from the main toolbar.
+  - Live camera preview, capture, camera selection when multiple devices are available, and release of camera access when the preview closes. No microphone access is requested.
+  - Edits update existing page cards while preserving group memberships. Duplicated pages can be adjusted independently.
+  - One workspace and one export workflow for scanned photos and original PDFs, including mixed-file import order.
+  - Processing happens in a Web Worker. Photos stay on your device.
 
 - **🔒 100% Private & In-Browser**: All PDF processing is performed locally in your browser using Web Workers and WebAssembly. No files or data ever leave your machine.
 - **📑 Visual Drag & Drop Reordering**: Reorder pages effortlessly. Features instant DOM repositioning and sequence number updates (`#1, #2...`) without thumbnail re-render lag.
@@ -30,7 +48,7 @@ A high-performance, private, client-side web application for organizing, reorder
   - Remove unwanted pages with confirmation guards.
 - **🖼️ Multi-File & Image Import**:
   - Merge multiple PDFs into a single workspace.
-  - Drop or browse any common image format (PNG, JPEG, WebP, GIF, SVG, BMP)—automatically converted to high-resolution vector-scaled PDF pages.
+  - Drop or browse common image formats (PNG, JPEG, WebP, GIF, SVG, BMP)—automatically cropped, cleaned, and placed on A4 pages. Paper size and appearance can be refined with **Scan / Adjust**.
 - **🔍 High-Res Retina Preview Modal**:
   - Full-screen high-resolution preview with HiDPI (`devicePixelRatio`) crispness.
   - In-modal rotation, duplication, deletion, and group toggle controls.
@@ -59,17 +77,18 @@ A high-performance, private, client-side web application for organizing, reorder
 
 ## 🛠️ Tech Stack & Architecture
 
-- **Rendering Engine**: [PDF.js](https://mozilla.github.io/pdf.js/) (v3.11.174) with dedicated Web Worker and CMaps support for international documents.
+- **Rendering Engine**: [PDF.js](https://mozilla.github.io/pdf.js/) (v4.10.38) with dedicated Web Worker and CMaps support for international documents.
+- **Document Scanning**: [OpenCV.js](https://github.com/TechStark/opencv-js) (4.12.0-release.1), lazily loaded in a worker for contour detection, perspective warping, illumination correction, and adaptive thresholding.
 - **PDF Manipulation & Assembly**: [PDF-Lib](https://pdf-lib.js.org/) (v1.17.1) for loss-free page extraction, copying, rotation, and serialization.
 - **Archive Generation**: [JSZip](https://stuk.github.io/jszip/) (v3.10.1) for client-side compression of individual page batches.
 - **UI & Typography**: Vanilla HTML5, modern CSS3 (Custom Properties, Grid, Flexbox, backdrop-filter blur), and Google Fonts (*Outfit* and *JetBrains Mono*).
-- **Deployment**: Standalone single-page architecture—no build step, bundler, or backend required. Ready for instant hosting on GitHub Pages, Netlify, or local offline use.
+- **Deployment**: Static application with no build step, bundler, or backend. Deploy the HTML files together with `scanner.css`, `scanner.js`, `scanner-core.js`, and `scanner-worker.js` to GitHub Pages, Netlify, or another static host. Libraries and fonts load from CDNs; initial use needs an internet connection.
 
 ---
 
 ## 🚀 Running Locally
 
-Because PDFolio is a self-contained web application, you can run it with any static server or directly open it in your browser:
+Serve the project folder with any static HTTP server. The scanner needs HTTP/HTTPS because it uses a separate worker script.
 
 ### Option 1: Python HTTP Server
 ```bash
@@ -82,8 +101,38 @@ Then visit `http://localhost:8000/`.
 npx serve .
 ```
 
-### Option 3: Direct File Opening
-Double-click `index.html` or open it directly in Google Chrome, Microsoft Edge, Mozilla Firefox, or Safari.
+### Scanner workflow
+
+1. Leave **Auto-clean images and scanned PDFs on import** checked, then import through any normal picker or drag and drop. Image-only PDF pages are processed automatically; text/vector PDF pages are preserved. Uncheck it to import originals without cleanup. **Camera** opens a live preview; **Capture page** adds the shot to this same pipeline. Camera failures offer retry or an explicit **Choose a photo** fallback.
+2. Click **Scan / Adjust** on any photo or PDF card, or use the toolbar action for selected pages (all pages if nothing is selected; up to 30 per edit session). PDF pages are rendered for crop/cleanup review at up to 300 DPI with a 4096-pixel limit. Single-image PDF pages use a source-aware working resolution to avoid enlarging a low-resolution photo into an unnecessarily large PDF. Drag corners or focus a corner and use arrow keys (hold Shift for larger steps). **Detect edges** retries detection; **Full image** resets the crop.
+3. Open **Scan preview**. **Auto straighten text** estimates a separate correction for each page. **Document · white paper** removes shading and strengthens ink; **Clean color** is gentler for photographs and pale gray detail. For multiple selected pages, check **Sync settings across selected pages**: current appearance/paper options copy to the batch and subsequent sidebar edits stay linked. Corners, per-page rotation, and automatically measured text angles remain independent. Uncheck it for individual edits; **Apply to all** remains a one-time finish copy.
+4. Choose paper size, orientation, and margins. Changes affect the current page, or the selected batch while sync is checked. PDF pages initially retain their existing physical size. **Free · auto from each crop** computes each page's size from its own corrected pixel dimensions and the selected DPI, even while other settings are linked. Custom width/height are used as entered; orientation can swap them.
+5. **Save changes** updates the same page cards. **Cancel** discards pending adjustments. Arrange/group pages as usual, then use **Export Selected** or the existing assembly export to create your PDF. There is no separate scanner export or transfer step.
+
+### Practical limits
+
+- Detection is a geometric heuristic, not a guarantee. Incomplete or folded page edges are kept intact instead of forcing an unreliable perspective transform. Text-based deskew corrects small overall tilt; it does not flatten curved paper or reconstruct words already outside the original photo. Review corners on busy backgrounds and difficult pages.
+- Document finish can suppress pale pencil marks or faint gray graphics. Review the preview; reduce paper whitening/ink strength or choose Clean color when those marks matter. Document JPEG export balances size and text clarity; binary pages use lossless PNG.
+- Photos and automatically processed image-only PDF pages are raster images in the exported PDF. Manually applying **Scan / Adjust** to a digital PDF page also turns that edited page into a scanned image; the editor shows this before saving. Digital pages not edited retain their text and vectors, and **Cancel** discards pending editor changes. OCR/searchable text is not included for scanned images.
+- Live camera access requires HTTPS or localhost and browser camera permission. Camera selection appears when multiple video devices are available. Closing the preview stops its media tracks, including if a pending permission request resolves after closure.
+- Scan up to 30 photos per batch, up to 50 MB each. Working images are limited to a 4096-pixel longest edge to bound memory use. Selecting 300 DPI does not invent detail absent from the source photo.
+- Common browser-decodable formats work, including JPEG, PNG, and WebP. HEIC support depends on the browser; convert unsupported photos first. Camera EXIF orientation is applied by the browser during decoding.
+- Original photos and saved edit recipes are kept in memory with the workspace until pages are removed, the workspace is replaced, or the page reloads. **Cancel** discards pending editor changes. Export your result before leaving the page.
+- The scanner engine downloads on first use. If it cannot load, the photo is imported without cleanup and its **Scan / Adjust** button carries a warning. Restore the connection, open that editor, and use **Detect edges** to retry.
+- Imports are prepared before the workspace changes. An unreadable file does not wipe existing pages; fix or remove the bad file and retry the import.
+- `file://` opening is not supported for the scanner. Use the local-server command above.
+
+### Development checks
+
+The app itself has no npm build step. The optional test harness uses local copies of the same pinned libraries so browser tests do not depend on CDN access.
+
+```bash
+npm ci --omit=optional --ignore-scripts
+npx playwright install chromium
+npm test
+```
+
+Tests use installed Google Chrome on Windows when available, otherwise Playwright's Chromium. Set `PLAYWRIGHT_CHANNEL` to override the browser channel. Checks cover crop validation, safe folded-corner handling, deskew with marks near all four edges, live batch sync with independent crops/free sizes, automatic scan-PDF imports, selectable digital text, camera capture/cleanup, mobile controls, and recovery from failures. `npm start` serves production assets at `http://127.0.0.1:8000` without rewriting CDN URLs.
 
 ---
 
