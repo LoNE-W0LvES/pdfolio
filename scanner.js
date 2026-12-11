@@ -1,6 +1,7 @@
 /* Document scanner UI. Original File objects stay untouched; edits are recipes. */
 (() => {
   'use strict';
+  const assetVersion = new URL(document.currentScript?.src || location.href).searchParams.get('v');
   const core = window.ScanCore;
   const defaults = () => ({ mode: 'document', brightness: 0, contrast: 0, shadow: 100, sharpness: 25, threshold: 12, whiten: 80, ink: 65, deskew: true });
   const defaultPageOptions = () => ({ paper: 'auto', width: 210, height: 297, orientation: 'portrait', margin: 5, dpi: 300 });
@@ -368,7 +369,7 @@
     return new Promise((resolve, reject) => {
       if (!worker) {
         if (location.protocol === 'file:') { reject(new Error('Serve PDFolio over http://localhost to use the scanner.')); return; }
-        worker = new Worker('scanner-worker.js');
+        worker = new Worker('scanner-worker.js' + (assetVersion ? '?v=' + encodeURIComponent(assetVersion) : ''));
         worker.onmessage = ({ data }) => {
           const job = pending.get(data.id); if (!job) return;
           clearTimeout(job.timer); pending.delete(data.id);

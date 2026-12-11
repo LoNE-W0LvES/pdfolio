@@ -56,7 +56,7 @@ test('scanned PDF pages clean automatically at import while digital PDF text sta
 
 test('auto-clean import checkbox can disable processing and stays synchronized between views',async({page})=>{
   await page.goto('/');const values=await photos(page);let requests=0;
-  await page.route('**/scanner-worker.js',route=>{requests++;return route.abort();});
+  await page.route('**/scanner-worker.js*',route=>{requests++;return route.abort();});
   await page.locator('#auto-clean-start').uncheck();await page.locator('#fi').setInputFiles(payload(values[0],'original.png'));
   await expect(page.locator('#grid .pcard')).toHaveCount(1);await expect(page.locator('#auto-clean-imports')).not.toBeChecked();expect(requests).toBe(0);
   await page.locator('.scan-page-edit').click();await expect(page.locator('#scan-mode')).toHaveValue('original');await expect(page.locator('#scan-deskew')).not.toBeChecked();

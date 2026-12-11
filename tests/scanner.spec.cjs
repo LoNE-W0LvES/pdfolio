@@ -143,10 +143,10 @@ test('batch photo editing updates the main order, validates page size and suppor
 });
 
 test('failed cleanup retains the original photo and failed file import preserves existing pages', async ({ page }) => {
-  await page.goto('/'); await page.route('**/scanner-worker.js', route => route.abort()); const value = await fixture(page);
+  await page.goto('/'); await page.route('**/scanner-worker.js*', route => route.abort()); const value = await fixture(page);
   await upload(page, value); await expect(page.locator('#grid .pcard')).toHaveCount(1);
   await expect(page.locator('.scan-page-edit')).toHaveAttribute('title', /without cleanup/);
-  await page.unroute('**/scanner-worker.js'); await page.locator('.scan-page-edit').click();
+  await page.unroute('**/scanner-worker.js*'); await page.locator('.scan-page-edit').click();
   await expect(page.locator('#scan-source')).toHaveJSProperty('width', 1000);
   await page.locator('#scan-detect').click(); await expect(page.locator('#scan-status')).toContainText('Edges detected');
   await page.locator('#scan-add').click(); await expect(page.locator('#scan-dialog')).not.toBeVisible();

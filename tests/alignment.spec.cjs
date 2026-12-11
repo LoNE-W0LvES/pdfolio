@@ -212,7 +212,7 @@ for(const recoverable of [true,false])test(`a printed rule cannot discard a head
   const seed=[{x:.16,y:.17},{x:.9,y:.18},{x:.9,y:.92},{x:.1,y:.9}];
   // Reproduce the bad candidate independently of contour extraction, then run
   // the real recovery and text validation on the image. No private photo fixture.
-  await page.route('**/scanner-worker.js',async route=>{
+  await page.route('**/scanner-worker.js*',async route=>{
     const response=await route.fetch(),body=(await response.text()).replace('let protectedText = false, boundaryLimited = false;',
       `best=${JSON.stringify(seed)}; usedFitted=false; let protectedText = false, boundaryLimited = false;`);
     await route.fulfill({response,body});
