@@ -23,12 +23,61 @@ test('text deskew straightens lines without cutting off marks close to the four 
         const i=(y*first.width+x)*4;
         if(first.data[i]>100 && first.data[i]>first.data[i+1]+70) { red++; quadrants[(y>first.height/2?2:0)+(x>first.width/2?1:0)]++; }
       }
-      return {angle:first.deskewAngle,residual:second.deskewAngle,width:first.width,height:first.height,red,quadrants};
+      return {angle:first.deskewAngle,shear:first.columnShear,residual:second.deskewAngle,width:first.width,height:first.height,red,quadrants};
     } finally { worker.terminate(); }
   });
   expect(result.angle).toBeCloseTo(3,0); expect(Math.abs(result.residual)).toBeLessThanOrEqual(.25);
+  expect(Math.abs(result.shear)).toBeLessThan(.006);
   expect(result.width).toBeGreaterThan(1000); expect(result.height).toBeGreaterThan(1200);
   expect(result.red).toBeGreaterThan(1300); result.quadrants.forEach(count=>expect(count).toBeGreaterThan(300));
+});
+
+for (const lean of [.055, -.065]) test(`straightening aligns text columns with lean ${lean} and preserves edge marks`, async ({page}) => {
+  await page.goto('/');
+  const result = await page.evaluate(async lean => {
+    const c = document.createElement('canvas'); c.width = 1100; c.height = 1250;
+    const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0,0,c.width,c.height);
+    ctx.fillStyle = '#c91616'; for (const [x,y] of [[8,8],[1072,8],[8,1222],[1072,1222]]) ctx.fillRect(x,y,20,20);
+    // A camera can tilt the baselines without tilting the vertical text columns
+    // by the same angle. Rotation alone leaves a pronounced sideways lean.
+    ctx.save(); ctx.transform(1,.035,lean,1,0,0); ctx.font = '22px sans-serif'; ctx.fillStyle = '#222';
+    for (let i=0;i<22;i++) {
+      ctx.fillText('Aligned column of words.',100,100+i*45);
+      ctx.fillText('Second column of words.',600,100+i*45);
+    }
+    ctx.restore();
+    const image=ctx.getImageData(0,0,c.width,c.height), worker=new Worker('scanner-worker.js');
+    const settings={mode:'original',brightness:0,contrast:0,shadow:0,sharpness:0,deskew:true};
+    const call=()=>new Promise((resolve,reject)=>{worker.onmessage=({data})=>data.error?reject(new Error(data.error)):resolve(data.result);worker.onerror=reject;worker.postMessage({id:1,type:'process',image,corners:[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}],settings,rotation:0});});
+    try {
+      const output=await call();
+      // Measure actual ink positions, independently of the worker's estimator.
+      const lines=[]; let current;
+      for(let y=45;y<output.height-45;y++) {
+        let left=Infinity,right=0,count=0;
+        for(let x=45;x<output.width*.42;x++) {
+          const i=(y*output.width+x)*4;
+          if(output.data[i]<90&&output.data[i+1]<90&&output.data[i+2]<90){left=Math.min(left,x);right=x;count++;}
+        }
+        if(count>5) {
+          if(!current || y-current.bottom>6){current={left,right,top:y,bottom:y};lines.push(current);}
+          else {current.left=Math.min(current.left,left);current.right=Math.max(current.right,right);current.bottom=y;}
+        }
+      }
+      const quadrants=[0,0,0,0];
+      for(let y=0;y<output.height;y++)for(let x=0;x<output.width;x++) {
+        const i=(y*output.width+x)*4;
+        if(output.data[i]>100&&output.data[i]>output.data[i+1]+70)quadrants[(y>output.height/2?2:0)+(x>output.width/2?1:0)]++;
+      }
+      return {angle:output.deskewAngle,shear:output.columnShear,lines,quadrants};
+    } finally {worker.terminate();}
+  }, lean);
+  expect(result.angle).toBeCloseTo(2,0);
+  if(lean>0) expect(result.shear).toBeGreaterThan(.07);
+  else expect(result.shear).toBeLessThan(-.02);
+  expect(result.lines).toHaveLength(22);
+  expect(Math.max(...result.lines.map(line=>line.left))-Math.min(...result.lines.map(line=>line.left))).toBeLessThanOrEqual(4);
+  result.quadrants.forEach(count=>expect(count).toBeGreaterThan(300));
 });
 
 test('automatic crop rejects an inner rectangle when it would discard headers or side text', async ({ page }) => {

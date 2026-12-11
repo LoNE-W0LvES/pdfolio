@@ -31,7 +31,7 @@
         <label class="scan-check" id="scan-sync-label" hidden><input type="checkbox" id="scan-sync"> Sync settings across selected pages</label>
         <p class="scan-note" id="scan-sync-help" hidden>Cleanup and paper options sync. Every page keeps its own corners and automatic text alignment; Free size is calculated per page.</p>
         <fieldset id="scan-image-settings"><legend>Document finish</legend>
-          <label class="scan-check"><input type="checkbox" id="scan-deskew" checked> Auto straighten text</label>
+          <label class="scan-check"><input type="checkbox" id="scan-deskew" checked> Auto straighten text and columns</label>
           <label class="scan-setting"><span>Appearance</span><select id="scan-mode"><option value="document">Document · white paper</option><option value="color">Clean color</option><option value="gray">Grayscale</option><option value="bw">Black & white</option><option value="original">Original color</option></select></label>
           ${[['brightness','Brightness',-50,50,0],['contrast','Contrast',-50,80,0],['shadow','Shadow reduction',0,100,100],['whiten','Paper whitening',0,100,80],['ink','Ink strength',0,100,65],['sharpness','Sharpen',0,100,25],['threshold','Text threshold',2,30,12]].map(([id,label,min,max,value]) => `<label class="scan-setting" id="scan-setting-${id}"><span>${label}<output id="scan-value-${id}" for="scan-${id}">${value}</output></span><input type="range" id="scan-${id}" min="${min}" max="${max}" value="${value}"></label>`).join('')}
           <p class="scan-note">Document finish makes printed text darker and paper white. Choose Clean color for photos, artwork, or faint gray marks you need to keep.</p>
@@ -538,6 +538,7 @@
       updateControls();
       if (session.capture && !layoutError) say('Crop applied. Review the cleaned page, adjust settings, or add it to the document.');
       if (result.deskewAngle && !layoutError) $('help').textContent += ` Text straightened ${Math.abs(result.deskewAngle).toFixed(2)}° on this page.`;
+      if (result.columnShear && !layoutError) $('help').textContent += ' Text columns aligned.';
     } catch (error) { if (revision === session.revision) say(error.message, true); }
   }
   let layoutError = false;

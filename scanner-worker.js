@@ -226,6 +226,81 @@ function estimateDeskew(cv, image) {
   } finally { gray.delete(); small.delete(); rotated.delete(); evidence?.mask.delete(); }
 }
 
+function estimateColumnShear(cv, image, angle) {
+  const gray = new cv.Mat(), small = new cv.Mat(), aligned = new cv.Mat(), joined = new cv.Mat();
+  const contours = new cv.MatVector(), hierarchy = new cv.Mat();
+  let evidence, kernel;
+  try {
+    cv.cvtColor(image, gray, cv.COLOR_RGBA2GRAY);
+    const scale = Math.min(1, 1000 / Math.max(gray.cols, gray.rows));
+    cv.resize(gray, small, new cv.Size(Math.round(gray.cols * scale), Math.round(gray.rows * scale)), 0, 0, cv.INTER_AREA);
+    evidence = textMask(cv, small);
+    if (evidence.boxes.length < 40) return 0;
+    const heights = evidence.boxes.map(box => box.height).sort((a, b) => a - b);
+    const glyphHeight = heights[Math.floor(heights.length / 2)];
+    const transform = cv.getRotationMatrix2D(new cv.Point(small.cols / 2, small.rows / 2), angle, 1);
+    try { cv.warpAffine(evidence.mask, aligned, transform, new cv.Size(small.cols, small.rows), cv.INTER_NEAREST, cv.BORDER_CONSTANT, new cv.Scalar(0)); }
+    finally { transform.delete(); }
+    // Join letters into words/lines, leaving the wide gaps between columns open.
+    kernel = cv.Mat.ones(3, Math.max(3, Math.round(glyphHeight * 1.6) | 1), cv.CV_8U);
+    cv.dilate(aligned, joined, kernel);
+    cv.findContours(joined, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+    const starts = [];
+    for (let i = 0; i < contours.size(); i++) {
+      const contour = contours.get(i);
+      try {
+        const box = cv.boundingRect(contour);
+        if (box.width >= glyphHeight * 2 && box.height >= glyphHeight * .5 && box.height <= glyphHeight * 3)
+          starts.push({ x: box.x, y: box.y + box.height / 2 });
+      } finally { contour.delete(); }
+    }
+    if (starts.length < 10 || starts.length > 300) return 0;
+    const tolerance = Math.max(2, glyphHeight * .22);
+    const score = slope => {
+      const sorted = starts.map(p => ({ ...p, intercept: p.x - slope * p.y })).sort((a, b) => a.intercept - b.intercept);
+      let value = 0; const groups = [];
+      for (let i = 0; i < sorted.length;) {
+        let end = i + 1;
+        while (end < sorted.length && sorted[end].intercept - sorted[i].intercept <= tolerance * 2) end++;
+        const points = sorted.slice(i, end).sort((a, b) => a.y - b.y);
+        const rows = points.filter((p, j) => !j || p.y - points[j - 1].y > glyphHeight);
+        const span = rows.length ? rows.at(-1).y - rows[0].y : 0;
+        if (rows.length >= 5 && span > small.rows * .28) {
+          value += rows.length * rows.length * span / small.rows;
+          groups.push(rows);
+        }
+        i = end;
+      }
+      return { value, groups };
+    };
+    const baseline = score(0); let best = baseline, slope = 0;
+    for (let candidate = -.10; candidate <= .1001; candidate += .002) {
+      const result = score(candidate);
+      if (result.value > best.value) { best = result; slope = candidate; }
+    }
+    const coarse = slope;
+    for (let candidate = coarse - .002; candidate <= coarse + .002; candidate += .00025) {
+      const result = score(candidate);
+      if (result.value > best.value) { best = result; slope = candidate; }
+    }
+    const count = best.groups.reduce((sum, group) => sum + group.length, 0);
+    if (Math.abs(slope) < .006 || Math.abs(slope) > .095 || best.value < baseline.value * 1.2 || count < 10) return 0;
+    if (best.groups.length < 2 && (count < 12 || best.groups[0].at(-1).y - best.groups[0][0].y < small.rows * .55)) return 0;
+    // Fit each column with its own intercept; shared slope corrects lean without
+    // forcing paragraph indents or separate table columns onto a common margin.
+    let numerator = 0, denominator = 0;
+    for (const group of best.groups) {
+      const mx = group.reduce((sum, p) => sum + p.x, 0) / group.length;
+      const my = group.reduce((sum, p) => sum + p.y, 0) / group.length;
+      for (const p of group) { numerator += (p.y - my) * (p.x - mx); denominator += (p.y - my) ** 2; }
+    }
+    const fitted = denominator ? numerator / denominator : 0;
+    return Math.abs(fitted - slope) < .008 ? fitted : slope;
+  } finally {
+    gray.delete(); small.delete(); aligned.delete(); joined.delete(); contours.delete(); hierarchy.delete(); evidence?.mask.delete(); kernel?.delete();
+  }
+}
+
 function process(cv, image, corners, settings, rotation, maxEdge, cleanBackground = false) {
   const mats = [];
   const mat = () => { const m = new cv.Mat(); mats.push(m); return m; };
@@ -244,6 +319,7 @@ function process(cv, image, corners, settings, rotation, maxEdge, cleanBackgroun
       cv.rotate(warped, output, rotation === 90 ? cv.ROTATE_90_CLOCKWISE : rotation === 180 ? cv.ROTATE_180 : cv.ROTATE_90_COUNTERCLOCKWISE);
     }
     const deskewAngle = settings.deskew ? estimateDeskew(cv, output) : 0;
+    const columnShear = settings.deskew ? estimateColumnShear(cv, output, deskewAngle) : 0;
     const gray = mat(); cv.cvtColor(output, gray, cv.COLOR_RGBA2GRAY);
     let background;
     if (settings.shadow > 0 && settings.mode !== 'original') {
@@ -316,18 +392,25 @@ function process(cv, image, corners, settings, rotation, maxEdge, cleanBackgroun
     // Normalize lighting before cleaning edges; rotate last so the added white
     // canvas cannot bias the paper estimate or create a gray frame around it.
     if (cleanBackground && settings.mode === 'document') cleanCameraBackground(cv, output);
-    if (deskewAngle) {
-      const radians = deskewAngle * Math.PI / 180, sine = Math.abs(Math.sin(radians)), cosine = Math.abs(Math.cos(radians));
-      const outWidth = Math.ceil(output.cols * cosine + output.rows * sine) + 4;
-      const outHeight = Math.ceil(output.rows * cosine + output.cols * sine) + 4;
+    if (deskewAngle || columnShear) {
       const affine = cv.getRotationMatrix2D(new cv.Point(output.cols / 2, output.rows / 2), deskewAngle, 1); mats.push(affine);
-      affine.data64F[2] += outWidth / 2 - output.cols / 2;
-      affine.data64F[5] += outHeight / 2 - output.rows / 2;
+      const coefficients = affine.data64F;
+      // Correct horizontal baselines and vertical columns independently. A pure
+      // rotation cannot make both perpendicular when the camera introduced shear.
+      for (let i = 0; i < 3; i++) coefficients[i] -= columnShear * coefficients[i + 3];
+      const bounds = [[0, 0], [output.cols, 0], [output.cols, output.rows], [0, output.rows]].map(([x, y]) => ({
+        x: coefficients[0] * x + coefficients[1] * y + coefficients[2],
+        y: coefficients[3] * x + coefficients[4] * y + coefficients[5]
+      }));
+      const left = Math.min(...bounds.map(p => p.x)), top = Math.min(...bounds.map(p => p.y));
+      const outWidth = Math.ceil(Math.max(...bounds.map(p => p.x)) - left) + 4;
+      const outHeight = Math.ceil(Math.max(...bounds.map(p => p.y)) - top) + 4;
+      coefficients[2] += 2 - left; coefficients[5] += 2 - top;
       const straightened = mat();
       cv.warpAffine(output, straightened, affine, new cv.Size(outWidth, outHeight), settings.mode === 'bw' ? cv.INTER_NEAREST : cv.INTER_LINEAR, cv.BORDER_CONSTANT, new cv.Scalar(255, 255, 255, 255));
       output = straightened;
     }
-    return { width: output.cols, height: output.rows, deskewAngle, data: new Uint8ClampedArray(output.data) };
+    return { width: output.cols, height: output.rows, deskewAngle, columnShear, data: new Uint8ClampedArray(output.data) };
   } finally { mats.forEach(m => m.delete()); }
 }
 
