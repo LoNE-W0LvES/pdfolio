@@ -107,11 +107,32 @@ function detect(cv, image) {
       best = ScanCore.expandQuad(best);
       const evidence = textMask(cv, gray);
       try {
+        const tones = [], samples = gray.data, stride = Math.max(1, Math.ceil(Math.max(image.width, image.height) / 120));
+        for (let y = 0; y < image.height; y += stride) for (let x = 0; x < image.width; x += stride) {
+          if (includesPoint(best, { x: x / image.width, y: y / image.height })) tones.push(samples[y * image.width + x]);
+        }
+        tones.sort((a, b) => a - b); const paperTone = tones[Math.floor(tones.length * .85)] || 255;
         let outside = 0;
         for (const box of evidence.boxes) {
           const points = [{ x: box.x, y: box.y }, { x: box.x + box.width, y: box.y },
             { x: box.x + box.width, y: box.y + box.height }, { x: box.x, y: box.y + box.height }];
-          if (points.some(point => !includesPoint(best, { x: point.x / image.width, y: point.y / image.height }))) outside++;
+          if (points.some(point => !includesPoint(best, { x: point.x / image.width, y: point.y / image.height }))) {
+            const center = { x: (box.x + box.width / 2) / image.width, y: (box.y + box.height / 2) / image.height };
+            const distance = Math.min(...best.map((a, i) => {
+              const b = best[(i + 1) % 4], dx = b.x - a.x, dy = b.y - a.y;
+              const t = Math.max(0, Math.min(1, ((center.x - a.x) * dx + (center.y - a.y) * dy) / (dx * dx + dy * dy)));
+              return Math.hypot(center.x - a.x - t * dx, center.y - a.y - t * dy);
+            }));
+            const neighborhood = [], pad = Math.max(5, box.height);
+            for (let y = Math.max(0, box.y - pad); y < Math.min(image.height, box.y + box.height + pad); y += 3)
+              for (let x = Math.max(0, box.x - pad); x < Math.min(image.width, box.x + box.width + pad); x += 3) neighborhood.push(samples[y * image.width + x]);
+            neighborhood.sort((a, b) => a - b);
+            const surroundingTone = neighborhood[Math.floor(neighborhood.length * .9)] || 0;
+            // Desk texture is not a reason to keep the entire camera frame. Keep
+            // the conservative text guard for bright paper and near-edge glyphs.
+            if (distance > .025 && surroundingTone < paperTone * .85) continue;
+            outside++;
+          }
         }
         // Favor keeping a note/header over a confident-looking inner rectangle.
         if (outside > 0) { best = null; protectedText = true; }

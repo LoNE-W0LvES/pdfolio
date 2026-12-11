@@ -65,3 +65,16 @@ test('a folded corner is not used to warp the text and edge cleanup keeps nearby
   expect(result.detection.boundaryLimited).toBe(true);expect(result.detection.corners).toEqual([{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}]);
   expect(result.red).toBeGreaterThan(800);
 });
+
+test('dark desk texture outside a bright sheet does not force a full-frame crop',async({page})=>{
+  await page.goto('/');
+  const result=await page.evaluate(async()=>{
+    const c=document.createElement('canvas');c.width=1000;c.height=1200;const ctx=c.getContext('2d');ctx.fillStyle='#716049';ctx.fillRect(0,0,1000,1200);
+    ctx.font='20px sans-serif';ctx.fillStyle='#151515';for(let y=40;y<1180;y+=42){ctx.fillText('desk grain marks',4,y);ctx.fillText('table pattern',830,y);}
+    ctx.fillStyle='#f0ede6';ctx.fillRect(200,90,600,1000);ctx.fillStyle='#222';
+    for(let i=0;i<20;i++)ctx.fillText('The document itself is the crop.',240,160+i*41);
+    const worker=new Worker('scanner-worker.js');
+    try{return await new Promise((resolve,reject)=>{worker.onmessage=({data})=>data.error?reject(new Error(data.error)):resolve(data.result);worker.onerror=reject;worker.postMessage({id:1,type:'detect',image:ctx.getImageData(0,0,1000,1200)});});}finally{worker.terminate();}
+  });
+  expect(result.detected).toBe(true);expect(result.corners[0].x).toBeGreaterThan(.15);expect(result.corners[2].x).toBeLessThan(.85);
+});

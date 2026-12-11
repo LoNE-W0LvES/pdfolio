@@ -80,3 +80,102 @@
 @media(max-width:760px){#topbar{gap:4px!important}#topbar .logo{font-size:0;gap:0}#topbar .logo-mark{font-size:13px}#file-meta .fname,#hdr-sel{display:none!important}#btn-scan{font-size:11px;padding:0 6px}#btn-camera span{display:none}#btn-camera,#topbar #btn-add-top,#topbar #btn-open{width:30px;padding:0}#scan-dialog .scan-footer .spacer{display:block}}
 @media(max-width:1100px){.scan-body{grid-template-columns:120px minmax(0,1fr) 240px}.scan-viewport{padding:22px}.scan-header .scan-sub{display:none}.scan-thumb img{height:80px}}
 @media(max-width:760px){#scan-dialog{width:100%;height:100dvh;border-radius:0;border:0}.scan-header,.scan-footer{padding:10px 12px;gap:8px}.scan-header h2{font-size:16px}.scan-body{display:flex;flex-direction:column;overflow:auto}.scan-rail{flex-direction:row;border-right:0;border-bottom:1px solid var(--border);overflow-y:visible;overflow-x:auto;padding:10px;min-height:70px;flex-shrink:0;align-items:center}#scan-list{flex-direction:row}.scan-thumb{width:76px;flex-shrink:0}.scan-thumb img{height:45px}.scan-work{min-height:450px;flex-shrink:0}.scan-viewport{min-height:260px;max-height:65dvh;overflow:auto}.scan-settings{overflow:visible;border-left:0;border-top:1px solid var(--border)}.scan-settings fieldset{margin-bottom:16px}.scan-footer .spacer{display:none}.scan-footer label{flex:1}.scan-footer input{width:100%;min-width:80px}.scan-footer .btn{font-size:12px;padding:0 9px}#scan-status{padding:8px 12px}#topbar{padding:0 10px;gap:6px}#btn-scan{padding:0 8px}#file-meta .fname{max-width:100px}#topbar .vsep{display:none}}
+
+/* Phone layout: horizontal groups, a usable page grid and dedicated editor steps. */
+#scan-dialog .scan-mobile-tab{display:none}
+#camera-dialog [hidden]{display:none!important}
+#camera-light-label{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--t2)}
+#camera-light{height:36px;max-width:190px;border:1px solid var(--border-h);border-radius:7px;background:var(--surface-2);color:var(--t1);padding:4px 8px}
+#camera-light:disabled{opacity:.65}
+@media(max-width:760px), (pointer:coarse) and (max-height:600px){
+  body .btn{min-height:44px}
+  #topbar{height:calc(56px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 10px 0;gap:6px}
+  #topbar .logo{font-size:12px;gap:6px;flex-shrink:0}
+  #topbar #btn-camera,#topbar #btn-add-top,#topbar #btn-open{width:44px;height:44px;min-width:44px;padding:0}
+  #topbar .btn svg{width:19px;height:19px}
+  #topbar .spacer{min-width:0}
+  #topbar #file-meta{flex:0 1 auto;gap:0}
+  #topbar #file-meta>svg{display:none}
+  #topbar #hdr-pages{font-size:10px;max-width:66px;overflow:hidden;text-overflow:ellipsis}
+  #main{padding-top:calc(56px + env(safe-area-inset-top))}
+  #view-drop,#view-loading{min-height:calc(100dvh - 56px - env(safe-area-inset-top))}
+  #view-pages{height:calc(100dvh - 56px - env(safe-area-inset-top))}
+  .view-wrap{flex-direction:column;overflow:hidden}
+  #sidebar{width:100%;padding:8px 10px;flex-direction:row;align-items:center;gap:8px;overflow-x:auto;border-right:0;border-bottom:1px solid var(--border);flex-shrink:0}
+  #sidebar .sb-section{padding:0;margin:0;flex:none;overflow:visible}
+  #sidebar .sb-title{display:none}
+  #group-list{flex-direction:row;gap:8px}
+  .group-item{min-width:245px;max-width:300px;min-height:44px;padding:7px 10px;gap:6px}
+  .group-item .g-name{min-width:60px;max-width:100px}
+  .group-item .g-actions{display:flex}
+  .g-act-btn{width:30px;height:30px}
+  #btn-add-group{margin:0;flex-shrink:0}
+  #content{padding:10px 10px calc(105px + env(safe-area-inset-bottom));min-width:0}
+  .pages-toolbar{position:sticky;top:-10px;z-index:30;padding:10px 0;background:var(--bg);gap:8px;margin-bottom:8px}
+  .pages-toolbar .left{width:100%;flex-wrap:nowrap;overflow-x:auto;padding-bottom:5px;gap:7px}
+  .pages-toolbar .left>*{flex-shrink:0}
+  #toolbar-count{display:none}
+  #btn-scan-edit{order:-3}#btn-all{order:-2}#btn-none{order:-1}
+  #btn-export{width:100%;min-height:44px}
+  #grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .pcard:hover{transform:none}
+  .pcard .card-actions{display:block;opacity:1}
+  .pcard .card-actions .act-btn{display:none}
+  .pcard .card-actions .preview{display:flex;position:absolute;right:0;top:0;width:44px;height:44px;border-radius:8px;font-size:15px}
+  .pcard .drag-handle{width:44px;height:44px;border-radius:8px}
+  .pcard .pfoot{display:grid;grid-template-columns:1fr auto;gap:6px;padding:8px}
+  .pcard .pseq{grid-column:1;grid-row:1}.pcard .pnum{grid-column:2;grid-row:1}
+  .pcard .scan-page-edit{grid-column:1/-1;grid-row:2;min-height:44px;font-size:12px}
+  .add-card{min-height:220px}
+  #hintbar{display:none!important}
+  #export-panel{min-width:0;width:100%;max-width:100vw;padding:10px 10px calc(10px + env(safe-area-inset-bottom));gap:8px}
+  #export-panel .ep-info{display:none}
+  #export-panel .ep-btns{width:100%;display:grid;grid-template-columns:1fr 1fr 44px;gap:7px}
+  #export-panel .btn{padding:0 8px;font-size:12px;min-width:0}
+  #pcv{max-height:calc(100dvh - 210px)}
+  .modal-body{max-width:calc(100vw - 16px)}.modal-bar{gap:4px;padding:8px;max-width:100%}
+  .ps-body{flex-direction:column}.ps-sidebar{width:100%;max-height:115px;border-right:0;border-bottom:1px solid var(--border);padding:6px;flex-shrink:0}
+  .ps-gitem{min-height:44px}.ps-toolbar{padding:10px;gap:8px}.ps-grid-wrap{padding:10px}#ps-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  #scan-dialog{width:100%;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0}
+  #scan-dialog>.scan-header,#camera-dialog>.scan-header{padding-top:calc(10px + env(safe-area-inset-top))}
+  #scan-dialog .scan-tabs{padding:8px 10px;gap:6px;flex-shrink:0}
+  #scan-dialog .scan-tabs .btn{font-size:12px;padding:0 10px;min-height:44px}
+  #scan-dialog .scan-mobile-tab{display:inline-flex}
+  #scan-counter{font-size:10px}
+  #scan-dialog .scan-body{display:flex;flex-direction:column;overflow:hidden;flex:1;min-height:0}
+  #scan-dialog .scan-rail{flex-direction:row;overflow-x:auto;overflow-y:hidden;min-height:0;padding:7px 10px;max-height:85px;flex-shrink:0;border-right:0;border-bottom:1px solid var(--border)}
+  #scan-list{flex-direction:row}
+  #scan-dialog[data-capture=true] .scan-rail{display:none}
+  #scan-dialog .scan-thumb{width:70px;padding:5px}.scan-thumb img{height:35px}
+  #scan-dialog .scan-work{flex:1;min-height:0;flex-shrink:1}
+  #scan-dialog .scan-viewport{min-height:120px;max-height:none;padding:25px;flex:1}
+  #scan-photo{max-width:min(100%,var(--scan-fit,780px))}
+  .scan-corner{width:44px;height:44px;font-size:13px!important;border-width:3px}
+  #scan-loupe{width:95px;height:95px}
+  #scan-dialog .scan-tools{padding:7px 10px;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;gap:7px;flex-shrink:0}
+  #scan-dialog .scan-tools .btn{min-height:44px;flex-shrink:0}
+  #scan-dialog .scan-help{font-size:11px;max-height:40px;overflow:auto;flex-shrink:0;padding-bottom:8px}
+  #scan-dialog .scan-settings{display:none;overflow-y:auto;flex:1;min-height:0;border:0;padding:16px}
+  #scan-dialog[data-panel=settings] .scan-work{display:none}
+  #scan-dialog[data-panel=settings] .scan-settings{display:block}
+  #scan-dialog .scan-settings select,#scan-dialog .scan-settings input[type=number]{font-size:16px;min-height:44px}
+  #scan-dialog .scan-setting input[type=range]{min-height:44px}
+  #scan-dialog .scan-check{min-height:44px;font-size:13px}
+  #scan-dialog .scan-check input{width:20px;height:20px}
+  #scan-dialog>#scan-status{font-size:11px;line-height:1.5;max-height:58px;overflow-y:auto;min-height:30px}
+  #scan-dialog>.scan-footer{padding:10px 12px calc(10px + env(safe-area-inset-bottom));flex-wrap:nowrap;gap:8px}
+  #scan-dialog>.scan-footer .scan-note{display:none}
+  #scan-dialog #scan-add{min-width:150px;min-height:48px;font-size:14px}
+  #camera-dialog{width:100%;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0}
+  #camera-dialog .camera-view{min-height:120px}
+  #camera-dialog .camera-controls{padding:10px 12px calc(12px + env(safe-area-inset-bottom));gap:8px}
+  #camera-dialog #camera-capture{flex-basis:100%;width:100%;min-height:56px;font-size:16px;order:10}
+  #camera-dialog .camera-controls .spacer{display:none}
+  #camera-light,#camera-device{min-height:44px;font-size:16px}
+  #camera-device{flex:1;min-width:100px;max-width:100%}
+  #camera-light-label{font-size:12px;flex:1}
+  #camera-light{max-width:170px;min-width:90px}
+  #camera-dialog #camera-status{max-height:75px;overflow-y:auto;font-size:12px;padding:10px 12px}
+}
+@media(max-width:360px){#topbar .logo{font-size:0;gap:0}#scan-counter{display:none}#scan-dialog .scan-tabs .btn{padding:0 9px}}
+@media(pointer:coarse) and (max-height:500px){#scan-dialog .scan-help{display:none}#scan-dialog .scan-rail{display:none}#scan-dialog .scan-viewport{min-height:80px;padding:20px}#scan-dialog>.scan-header{padding:6px 10px}#scan-dialog .scan-tabs{padding:4px 10px}#scan-dialog>#scan-status{max-height:30px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}#scan-dialog>.scan-footer{padding:6px 10px}#camera-dialog .scan-header{padding:6px 10px}#camera-dialog .camera-controls{padding:6px 10px}#camera-dialog #camera-capture{flex-basis:auto;width:auto;min-width:150px;min-height:48px;margin-left:auto}}

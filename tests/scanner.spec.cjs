@@ -123,8 +123,11 @@ test('batch photo editing updates the main order, validates page size and suppor
   ]);
   await expect(page.locator('#grid .pcard')).toHaveCount(2); await page.locator('#btn-scan-edit').click(); await waitForScan(page);
   await expect(page.locator('.scan-thumb')).toHaveCount(2);
-  await page.locator('.scan-thumb').last().click(); await page.locator('#scan-brightness').fill('15'); await page.locator('#scan-apply').click(); await page.locator('#scan-up').click();
+  await page.locator('.scan-thumb').last().click(); await page.locator('#scan-tab-settings').click();
+  await page.locator('#scan-brightness').fill('15'); await page.locator('#scan-apply').click();
+  await page.locator('#scan-tab-crop').click(); await page.locator('#scan-up').click();
   await expect(page.locator('.scan-thumb').first()).toContainText('second.png');
+  await page.locator('#scan-tab-settings').click();
   await page.locator('#scan-paper').selectOption('custom'); await page.locator('#scan-width').fill('0');
   await page.locator('#scan-add').click(); await expect(page.locator('#scan-status')).toContainText('dimensions'); await expect(page.locator('#scan-add')).toBeEnabled();
   await expect(page.locator('#grid .pcard')).toHaveCount(2);

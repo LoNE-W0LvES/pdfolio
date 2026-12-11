@@ -26,3 +26,14 @@ test('landscape, custom and original-image size preserve the requested units', (
   const original = core.pageLayout({ paper: 'original', margin: 0, dpi: 300 }, 1200, 1800);
   assert.ok(Math.abs(original.width - 288) < .0001); assert.ok(Math.abs(original.height - 432) < .0001);
 });
+
+test('automatic size matches crop proportions, with manual override for ambiguous A-series sizes', () => {
+  const opts={paper:'auto',orientation:'portrait',margin:0,dpi:300};
+  for(const [w,h,paper] of [[2100,2970,'a4'],[1700,2200,'letter'],[850,1400,'legal'],[1100,1700,'tabloid'],[1000,1000,'original']]) {
+    assert.equal(core.pageLayout(opts,w,h).paper,paper);
+  }
+  const landscape=core.pageLayout(opts,2970,2100);assert.equal(landscape.paper,'a4');assert.ok(landscape.width>landscape.height);
+  assert.equal(core.pageLayout(opts,1480,2100).paper,'a4');
+  assert.equal(core.pageLayout({...opts,paper:'a5'},1480,2100).paper,'a5');
+  assert.equal(core.pageLayout(opts,2500,3300,210/297).paper,'a4');
+});

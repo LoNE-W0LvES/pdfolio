@@ -1,7 +1,14 @@
 /* Shared, DOM-free scan geometry. Coordinates are normalized to the source photo. */
 (function (root) {
   'use strict';
-  const PAPER = { a4: [210, 297], a5: [148, 210], letter: [215.9, 279.4], legal: [215.9, 355.6] };
+  const PAPER = { a3: [297, 420], a4: [210, 297], a5: [148, 210], letter: [215.9, 279.4], legal: [215.9, 355.6], tabloid: [279.4, 431.8] };
+  function matchPaper(aspect) {
+    if (!Number.isFinite(aspect) || aspect <= 0) throw new Error('Cannot estimate paper size from this crop.');
+    const ratio = Math.min(aspect, 1 / aspect);
+    const choices = ['a4', 'letter', 'legal', 'tabloid'].map(paper => ({ paper, error: Math.abs(Math.log(ratio / (PAPER[paper][0] / PAPER[paper][1]))) }));
+    choices.sort((a, b) => a.error - b.error);
+    return { paper: choices[0].error <= .045 ? choices[0].paper : 'original', landscape: aspect > 1 };
+  }
   const fullFrame = () => [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
   function area(points) {
     return points.reduce((sum, p, i) => {
@@ -39,27 +46,29 @@
       y: Math.max(0, Math.min(1, center.y + (point.y - center.y) * (1 + padding))) }));
     return validQuad(expanded) ? expanded : points;
   }
-  function pageLayout(options, imageWidth, imageHeight) {
+  function pageLayout(options, imageWidth, imageHeight, cropAspect = imageWidth / imageHeight) {
     const dpi = Number(options.dpi);
     if (![150, 200, 300].includes(dpi)) throw new Error('Choose 150, 200, or 300 DPI.');
+    const automatic = options.paper === 'auto' ? matchPaper(cropAspect) : null;
+    const paper = automatic?.paper || options.paper;
     let mm;
-    if (options.paper === 'original') mm = [imageWidth * 25.4 / dpi, imageHeight * 25.4 / dpi];
-    else if (options.paper === 'custom') mm = [Number(options.width), Number(options.height)];
-    else mm = PAPER[options.paper]?.slice();
+    if (paper === 'original') mm = [imageWidth * 25.4 / dpi, imageHeight * 25.4 / dpi];
+    else if (paper === 'custom') mm = [Number(options.width), Number(options.height)];
+    else mm = PAPER[paper]?.slice();
     if (!mm || mm.some(v => !Number.isFinite(v) || v < 10 || v > 2000)) throw new Error('Page dimensions must be between 10 and 2000 mm.');
-    if (options.paper !== 'original' && options.orientation === 'landscape') mm.reverse();
+    if (paper !== 'original' && (automatic ? automatic.landscape : options.orientation === 'landscape')) mm.reverse();
     const margin = Number(options.margin);
     if (!Number.isFinite(margin) || margin < 0 || margin * 2 >= Math.min(...mm)) throw new Error('Margins must leave space for the document.');
     const pt = 72 / 25.4;
     const [width, height] = mm.map(v => v * pt);
     const padding = margin * pt;
     const scale = Math.min((width - 2 * padding) / imageWidth, (height - 2 * padding) / imageHeight);
-    return { width, height, x: (width - imageWidth * scale) / 2, y: (height - imageHeight * scale) / 2,
+    return { paper, width, height, x: (width - imageWidth * scale) / 2, y: (height - imageHeight * scale) / 2,
       imageWidth: imageWidth * scale, imageHeight: imageHeight * scale,
       rasterWidth: Math.max(2, Math.round(imageWidth * scale * dpi / 72)),
       rasterHeight: Math.max(2, Math.round(imageHeight * scale * dpi / 72)) };
   }
-  const api = { PAPER, fullFrame, area, orderCorners, validQuad, cropSize, expandQuad, pageLayout };
+  const api = { PAPER, matchPaper, fullFrame, area, orderCorners, validQuad, cropSize, expandQuad, pageLayout };
   root.ScanCore = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

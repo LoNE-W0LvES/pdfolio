@@ -3,7 +3,7 @@
   'use strict';
   const core = window.ScanCore;
   const defaults = () => ({ mode: 'document', brightness: 0, contrast: 0, shadow: 100, sharpness: 25, threshold: 12, whiten: 80, ink: 65, deskew: true });
-  const defaultPageOptions = () => ({ paper: 'a4', width: 210, height: 297, orientation: 'portrait', margin: 5, dpi: 300 });
+  const defaultPageOptions = () => ({ paper: 'auto', width: 210, height: 297, orientation: 'portrait', margin: 5, dpi: 300 });
   const session = { items: [], active: null, busy: false, view: 'crop', revision: 0, source: null, result: null };
   let worker, nextRequest = 0, previewTimer, lastFocus, comparing = false;
   const pending = new Map();
@@ -18,7 +18,7 @@
     <div class="scan-body">
       <aside class="scan-rail" aria-label="Document pages"><div id="scan-list"></div></aside>
       <section class="scan-work" aria-label="Document editor">
-        <div class="scan-tabs"><button class="btn" id="scan-tab-crop" aria-pressed="true">1 · Adjust crop</button><button class="btn" id="scan-tab-result" aria-pressed="false">2 · Scan preview</button><span id="scan-counter">No pages</span></div>
+        <div class="scan-tabs"><button class="btn" id="scan-tab-crop" aria-pressed="true">1 · Crop</button><button class="btn" id="scan-tab-result" aria-pressed="false">2 · Preview</button><button class="btn scan-mobile-tab" id="scan-tab-settings" aria-pressed="false">Settings</button><span id="scan-counter">No pages</span></div>
         <div class="scan-viewport" id="scan-viewport">
           <div id="scan-empty"><div class="scan-symbol">▱</div><h3>No pages left.</h3><p>Save changes to remove these pages from the workspace, or cancel to keep them.</p></div>
           <div id="scan-photo" hidden><canvas id="scan-source" aria-label="Original photo"></canvas><svg id="scan-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path id="scan-shade" fill="rgba(0,0,0,.55)" fill-rule="evenodd"></path><polygon id="scan-polygon" fill="rgba(245,166,35,.06)" stroke="#f5a623" stroke-width="2" vector-effect="non-scaling-stroke"></polygon></svg>${['Top left', 'Top right', 'Bottom right', 'Bottom left'].map((label, i) => `<button class="scan-corner" data-corner="${i}" aria-label="${label} crop corner" title="${label}: drag or use arrow keys; Shift for larger steps">${i + 1}</button>`).join('')}<canvas id="scan-loupe" width="180" height="180" hidden></canvas></div>
@@ -38,7 +38,8 @@
           <div class="scan-pair"><button class="btn" id="scan-reset">Reset finish</button><button class="btn" id="scan-apply">Apply to all</button></div><p class="scan-note">Apply to all copies the finish. Every photo keeps its own crop.</p>
         </fieldset>
         <fieldset><legend>Paper size · edited pages</legend>
-          <label class="scan-setting"><span>Paper size</span><select id="scan-paper"><option value="a4">A4 · 210 × 297 mm</option><option value="a5">A5 · 148 × 210 mm</option><option value="letter">US Letter · 8.5 × 11 in</option><option value="legal">US Legal · 8.5 × 14 in</option><option value="original">Free · auto from each crop</option><option value="custom">Custom size</option></select></label>
+          <label class="scan-setting"><span>Paper size</span><select id="scan-paper"><option value="auto">Auto · match cropped page</option><option value="a3">A3 · 297 × 420 mm</option><option value="a4">A4 · 210 × 297 mm</option><option value="a5">A5 · 148 × 210 mm</option><option value="letter">US Letter · 8.5 × 11 in</option><option value="legal">US Legal · 8.5 × 14 in</option><option value="tabloid">Tabloid · 11 × 17 in</option><option value="original">Free · auto from each crop</option><option value="custom">Custom size</option></select></label>
+          <p class="scan-note" id="scan-paper-info">Auto estimates size from the crop. A-series shapes default to A4; physical size needs a reference or manual choice.</p>
           <div class="scan-pair" id="scan-custom" hidden><label class="scan-setting"><span>Width (mm)</span><input id="scan-width" type="number" min="10" max="2000" value="210" step="0.1"></label><label class="scan-setting"><span>Height (mm)</span><input id="scan-height" type="number" min="10" max="2000" value="297" step="0.1"></label></div>
           <label class="scan-setting"><span>Orientation</span><select id="scan-orientation"><option value="portrait">Portrait / as entered</option><option value="landscape">Landscape / swap sides</option></select></label>
           <div class="scan-pair"><label class="scan-setting"><span>Margin (mm)</span><input id="scan-margin" type="number" min="0" max="100" value="5" step="1"></label><label class="scan-setting"><span>Resolution</span><select id="scan-dpi"><option value="150">150 DPI</option><option value="200">200 DPI</option><option value="300" selected>300 DPI</option></select></label></div>
@@ -47,10 +48,11 @@
       </aside>
     </div>
     <div id="scan-status" role="status" aria-live="polite">Ready. Choose document photos to get started.</div>
-    <footer class="scan-footer"><span class="scan-note">Save, then use your usual PDF export controls.</span><span class="spacer"></span><button class="btn gold" id="scan-add">Save changes</button></footer>
+    <footer class="scan-footer"><button class="btn" id="scan-retake" hidden>Retake</button><span class="scan-note">Save, then use your usual PDF export controls.</span><span class="spacer"></span><button class="btn gold" id="scan-add">Save changes</button></footer>
     <input id="scan-files" type="file" accept="image/*" multiple hidden>`;
   document.body.append(dialog);
   const $ = id => document.getElementById('scan-' + id);
+  dialog.insertBefore($('tab-crop').parentElement, dialog.querySelector('.scan-body'));
   const current = () => session.items.find(item => item.id === session.active);
   const say = (message, error = false) => { $('status').textContent = message; $('status').dataset.error = String(error); };
   const cameraButton = document.createElement('button'); cameraButton.id = 'btn-camera'; cameraButton.className = 'btn'; cameraButton.setAttribute('aria-label', 'Camera');
@@ -65,10 +67,10 @@
   }
   cameraButton.addEventListener('click', openCamera);
   document.getElementById('btn-camera-welcome').addEventListener('click', event => { event.stopPropagation(); openCamera(); });
-  function close() { if (!session.busy) dialog.close(); }
+  function close() { if (!session.busy || session.preparingCapture) dialog.close(); }
   $('close').onclick = close;
-  dialog.addEventListener('cancel', event => { if (session.busy) event.preventDefault(); });
-  dialog.addEventListener('close', () => lastFocus?.focus());
+  dialog.addEventListener('cancel', event => { if (session.busy && !session.preparingCapture) event.preventDefault(); });
+  dialog.addEventListener('close', () => { ++session.revision; if (session.preparingCapture) { session.preparingCapture = false; session.busy = false; } lastFocus?.focus(); });
   // Keep workspace keyboard shortcuts away from scans, including Delete and Ctrl+A.
   dialog.addEventListener('keydown', event => event.stopPropagation());
   $('files').onchange = async event => {
@@ -78,21 +80,24 @@
   dialog.addEventListener('dragover', event => { event.preventDefault(); event.stopPropagation(); });
   dialog.addEventListener('drop', event => { event.preventDefault(); event.stopPropagation(); say('Save or cancel your edits, then drop new files into the workspace.'); });
   const camera = document.createElement('dialog'); camera.id = 'camera-dialog'; camera.setAttribute('aria-labelledby', 'camera-title');
-  camera.innerHTML = `<header class="scan-header"><div><h2 id="camera-title">Photograph a document</h2><p class="scan-sub">Keep the whole page visible. We’ll crop and clean the captured photo.</p></div><span class="spacer"></span><button class="btn" id="camera-close" aria-label="Close camera">Close ✕</button></header>
+  camera.innerHTML = `<header class="scan-header"><div><h2 id="camera-title">Photograph a document</h2><p class="scan-sub">Capture, check the crop, then clean the page.</p></div><span class="spacer"></span><button class="btn" id="camera-close" aria-label="Close camera">Close ✕</button></header>
     <div class="camera-view"><video id="camera-video" autoplay muted playsinline aria-label="Live camera preview"></video></div>
     <p id="camera-status" role="status" aria-live="polite">Starting camera…</p>
-    <footer class="scan-footer"><select id="camera-device" aria-label="Choose camera" hidden></select><button class="btn" id="camera-retry">Retry camera</button><button class="btn" id="camera-file">Choose a photo</button><span class="spacer"></span><button class="btn gold" id="camera-capture" disabled>Capture page</button></footer>`;
+    <footer class="scan-footer camera-controls"><select id="camera-device" aria-label="Choose camera" hidden></select><label id="camera-light-label"><span id="camera-light-name">Flash</span><select id="camera-light" aria-label="Flash or torch" disabled><option value="off">Unavailable</option></select></label><button class="btn" id="camera-native" hidden>Phone camera app</button><button class="btn" id="camera-retry">Retry camera</button><button class="btn" id="camera-file">Choose a photo</button><span class="spacer"></span><button class="btn gold" id="camera-capture" disabled>Capture page</button></footer><input type="file" id="camera-native-file" accept="image/*" capture="environment" hidden>`;
   document.body.append(camera);
   const cam = name => document.getElementById('camera-' + name);
-  let cameraStream, cameraRun = 0, cameraFocus, cameraCapturing = false;
+  let cameraStream, cameraRun = 0, cameraFocus, cameraCapturing = false, photoCapture, photoFlash = false, torchAvailable = false, torchOn = false;
   const cameraStatus = (message, error = false) => { cam('status').textContent = message; cam('status').dataset.error = String(error); };
   function stopCamera() {
+    if (torchOn) cameraStream?.getVideoTracks().forEach(track => { try { track.applyConstraints({ advanced: [{ torch: false }] }).catch(() => {}); } catch (_) {} });
     ++cameraRun; cameraStream?.getTracks().forEach(track => track.stop()); cameraStream = null;
+    photoCapture = null; torchOn = false; photoFlash = false; torchAvailable = false;
+    cam('light').disabled = true; cam('light').replaceChildren(new Option('Unavailable', 'off'));
     cam('video').srcObject = null; cam('capture').disabled = true; cam('device').disabled = true;
   }
   async function startCamera(deviceId) {
     stopCamera(); const run = cameraRun;
-    cam('retry').disabled = true; cameraStatus('Allow camera access in your browser to see a live preview.');
+    cam('retry').hidden = false; cam('retry').disabled = true; cameraStatus('Allow camera access in your browser to see a live preview.');
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access needs HTTPS or localhost in a supported browser.');
       const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: {
@@ -102,14 +107,38 @@
       if (run !== cameraRun || !camera.open) { stream.getTracks().forEach(track => track.stop()); return; }
       cameraStream = stream; const video = cam('video'); video.srcObject = stream; await video.play();
       if (run !== cameraRun || !camera.open) return;
+      const track = stream.getVideoTracks()[0];
+      let capabilities = {};
+      try { capabilities = track.getCapabilities?.() || {}; } catch (_) { /* Camera can still work without optional capability APIs. */ }
+      torchAvailable = capabilities.torch === true || (Array.isArray(capabilities.torch) && capabilities.torch.includes(true));
+      let fillModes = [];
+      if (typeof window.ImageCapture === 'function') {
+        try {
+          photoCapture = new ImageCapture(track);
+          let timer;
+          const native = await Promise.race([photoCapture.getPhotoCapabilities?.(), new Promise(resolve => { timer = setTimeout(() => resolve(null), 2500); })]).finally(() => clearTimeout(timer));
+          if (run !== cameraRun || !camera.open) return;
+          if (!native) photoCapture = null;
+          fillModes = native?.fillLightMode || [];
+        } catch (_) { if (run !== cameraRun || !camera.open) return; photoCapture = null; }
+      }
+      if (run !== cameraRun || !camera.open) return;
+      photoFlash = fillModes.includes('flash') || fillModes.includes('auto');
+      const lightModes = [new Option(photoFlash || torchAvailable ? 'Off' : 'Unavailable', 'off')];
+      if (fillModes.includes('flash') || (!photoFlash && torchAvailable)) lightModes.push(new Option(photoFlash ? 'On' : 'On · continuous light', 'flash'));
+      if (photoFlash && fillModes.includes('auto')) lightModes.push(new Option('Auto', 'auto'));
+      cam('light-name').textContent = photoFlash ? 'Flash' : torchAvailable ? 'Torch' : 'Flash';
+      cam('light').replaceChildren(...lightModes); cam('light').disabled = !photoFlash && !torchAvailable;
+      cam('light-label').title = photoFlash ? 'Flash fires when the photo is taken.' : torchAvailable ? 'Keeps the camera light on while framing and capturing.' : 'This camera/browser does not expose flash control. The phone camera app may offer it.';
+      cam('native').hidden = !window.matchMedia('(pointer: coarse)').matches && !navigator.maxTouchPoints;
       const ready = () => {
         if (run !== cameraRun || !camera.open) return;
         cam('capture').disabled = !video.videoWidth || !video.videoHeight;
-        if (!cam('capture').disabled) cameraStatus('Camera ready. Frame your document, then capture the page.');
+        if (!cam('capture').disabled) cameraStatus(photoFlash || torchAvailable ? 'Frame the whole page. Capture, then review the crop.' : 'Frame the whole page. Flash is not exposed by this camera/browser; the phone camera app may offer it.');
       };
       video.onloadeddata = ready; ready();
       stream.getVideoTracks()[0].onended = () => {
-        if (run === cameraRun && camera.open) { cam('capture').disabled = true; cameraStatus('The camera stopped. Click Retry camera to reconnect.', true); }
+        if (run === cameraRun && camera.open) { cam('capture').disabled = true; cam('retry').hidden = false; cameraStatus('The camera stopped. Click Retry camera to reconnect.', true); }
       };
       try {
         const devices = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === 'videoinput');
@@ -128,7 +157,7 @@
         OverconstrainedError: 'That camera is unavailable. Click Retry camera to use the default camera.'
       };
       cameraStatus(messages[error.name] || error.message, true);
-    } finally { if (camera.open && (run === cameraRun || !cameraStream)) cam('retry').disabled = false; }
+    } finally { if (camera.open && (run === cameraRun || !cameraStream)) { cam('retry').disabled = false; cam('retry').hidden = !!cameraStream; } }
   }
   function openCamera() {
     if (camera.open) return;
@@ -140,22 +169,52 @@
   cam('close').onclick = () => { stopCamera(); camera.close(); };
   cam('retry').onclick = () => startCamera();
   cam('device').onchange = () => startCamera(cam('device').value);
+  cam('light').onchange = async () => {
+    if (!cameraStream || photoFlash || !torchAvailable) return;
+    const run = cameraRun, enabled = cam('light').value === 'flash'; cam('light').disabled = true;
+    try {
+      await cameraStream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: enabled }] });
+      if (run !== cameraRun || !camera.open) return;
+      const actual = cameraStream.getVideoTracks()[0].getSettings?.().torch;
+      if (typeof actual === 'boolean' && actual !== enabled) throw new Error('The camera did not change torch state.');
+      torchOn = enabled; cameraStatus(enabled ? 'Torch on. Check the crop after capture.' : 'Torch off.');
+    } catch (_) { if (run === cameraRun && camera.open) { cam('light').value = torchOn ? 'flash' : 'off'; cameraStatus('The browser could not change the light. Try the phone camera app for flash control.', true); } }
+    finally { if (run === cameraRun && camera.open) cam('light').disabled = false; }
+  };
+  cam('native').onclick = () => {
+    stopCamera(); cam('retry').hidden = false; cam('retry').disabled = false;
+    cameraStatus('Use your phone camera’s flash controls. After taking the photo, review its crop here.');
+    cam('native-file').click();
+  };
+  cam('native-file').onchange = async event => {
+    const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
+    stopCamera(); camera.close(); await reviewCapture(file);
+  };
   cam('file').onclick = () => { stopCamera(); camera.close(); document.getElementById('fi-add').click(); };
   window.addEventListener('pagehide', stopCamera);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && camera.open && !cameraCapturing) { stopCamera(); cam('retry').hidden = false; cam('retry').disabled = false; cameraStatus('Camera paused. Retry to resume the preview.'); }
+  });
   cam('capture').onclick = async () => {
     if (cameraCapturing || !cameraStream || !cam('video').videoWidth) return;
     cameraCapturing = true; const run = cameraRun;
     cam('capture').disabled = true; cam('device').disabled = true; cam('retry').disabled = true;
+    cam('light').disabled = true;
     try {
       const video = cam('video'), canvas = document.createElement('canvas'); canvas.width = video.videoWidth; canvas.height = video.videoHeight;
       canvas.getContext('2d').drawImage(video, 0, 0);
-      const photo = await blob(canvas, 'image/jpeg', .96); canvas.width = canvas.height = 1;
+      let photo;
+      if (photoCapture?.takePhoto) {
+        try { photo = await photoCapture.takePhoto(photoFlash ? { fillLightMode: cam('light').value } : undefined); }
+        catch (error) { if (photoFlash && cam('light').value !== 'off') throw new Error('Flash capture failed. Switch flash off, or use the phone camera app.'); }
+      }
+      photo ||= await blob(canvas, 'image/jpeg', .96); canvas.width = canvas.height = 1;
       if (run !== cameraRun || !camera.open) return;
       if (!window.pdfolioScannerBridge) throw new Error('Workspace tools have not loaded. Check your connection and retry.');
-      const file = new File([photo], 'Camera ' + new Date().toISOString().replace(/[:.]/g, '-') + '.jpg', { type: 'image/jpeg' });
-      stopCamera(); camera.close(); await window.pdfolioScannerBridge.importFiles([file]);
+      const file = new File([photo], 'Camera ' + new Date().toISOString().replace(/[:.]/g, '-') + (photo.type === 'image/png' ? '.png' : '.jpg'), { type: photo.type || 'image/jpeg' });
+      stopCamera(); camera.close(); await reviewCapture(file);
     } catch (error) {
-      if (camera.open && run === cameraRun) { cameraStatus(error.message, true); cam('capture').disabled = false; cam('device').disabled = false; cam('retry').disabled = false; }
+      if (camera.open && run === cameraRun) { cameraStatus(error.message, true); cam('capture').disabled = false; cam('device').disabled = false; cam('retry').disabled = false; cam('light').disabled = !photoFlash && !torchAvailable; }
     } finally { cameraCapturing = false; }
   };
   function failWorker(message) {
@@ -203,18 +262,23 @@
   const pixels = canvas => canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
   function setBusy(busy) { session.busy = busy; updateControls(); }
   function updateControls() {
-    const noItem = !current();
-    for (const button of dialog.querySelectorAll('button')) button.disabled = session.busy;
+    const noItem = !current(), busy = session.busy || session.preparingCapture;
+    for (const button of dialog.querySelectorAll('button')) button.disabled = busy;
+    $('close').disabled = session.busy && !session.preparingCapture;
     for (const id of ['tools', 'image-settings']) {
-      if (id === 'image-settings') $(id).disabled = session.busy || noItem;
-      else $(id).querySelectorAll('button').forEach(button => button.disabled = session.busy || noItem);
+      if (id === 'image-settings') $(id).disabled = busy || noItem || (session.capture && !session.cropConfirmed);
+      else $(id).querySelectorAll('button').forEach(button => button.disabled = busy || noItem);
     }
-    for (const id of ['tab-crop', 'tab-result']) $(id).disabled = session.busy || !session.items.length;
-    $('add').disabled = session.busy;
-    for (const input of dialog.querySelectorAll('.scan-settings input,.scan-settings select,.scan-footer input')) input.disabled = session.busy || (input.closest('#scan-image-settings') && noItem);
-    $('orientation').disabled = session.busy || $('paper').value === 'original';
-    $('up').disabled = session.busy || noItem || session.items.indexOf(current()) === 0;
-    $('down').disabled = session.busy || noItem || session.items.indexOf(current()) === session.items.length - 1;
+    for (const id of ['tab-crop', 'tab-result']) $(id).disabled = busy || !session.items.length;
+    $('tab-settings').disabled = busy || noItem || (session.capture && !session.cropConfirmed);
+    $('add').disabled = busy || (session.capture && session.cropConfirmed && !session.result);
+    const fullFrame = current()?.corners.every((point, index) => Math.hypot(point.x - core.fullFrame()[index].x, point.y - core.fullFrame()[index].y) < .001);
+    $('add').textContent = session.capture ? session.cropConfirmed ? 'Add page' : fullFrame && !current()?.detected ? 'Keep full image' : 'Use crop' : 'Save changes';
+    for (const input of dialog.querySelectorAll('.scan-settings input,.scan-settings select,.scan-footer input')) input.disabled = busy || (input.closest('#scan-image-settings') && noItem);
+    $('orientation').disabled = busy || ['original', 'auto'].includes($('paper').value);
+    $('up').disabled = busy || noItem || session.items.indexOf(current()) === 0;
+    $('down').disabled = busy || noItem || session.items.indexOf(current()) === session.items.length - 1;
+    for (const id of ['rotate', 'before']) $(id).disabled = busy || noItem || (session.capture && !session.cropConfirmed);
     $('counter').textContent = session.items.length ? `${session.items.indexOf(current()) + 1} / ${session.items.length} pages` : 'No pages';
   }
   function setPageOptions(options = defaultPageOptions()) {
@@ -245,20 +309,47 @@
   async function prepareImage(file, options = {}) {
     return processRecipe(await prepareRecipe(file, options), options.autoProcess === false);
   }
-  async function editPages(entries) {
+  async function editPages(entries, options = {}) {
     if (session.busy) return;
     session.items = entries.map(entry => ({ ...entry.scan, id: entry.id,
       corners: entry.scan.corners.map(point => ({ ...point })), settings: { ...entry.scan.settings },
       pageOptions: { ...entry.scan.pageOptions }, rotation: (entry.scan.rotation + entry.rotation) % 360
     }));
-    session.originalIds = entries.map(entry => entry.id); session.view = 'crop';
+    session.originalIds = entries.map(entry => entry.id); session.view = 'crop'; session.capture = !!options.capture; session.cropConfirmed = !session.capture; session.preparingCapture = session.capture;
+    dialog.dataset.capture = String(session.capture); dialog.dataset.panel = 'crop'; $('retake').hidden = !session.capture;
     $('sync').checked = false; $('sync-label').hidden = entries.length < 2; $('sync-help').hidden = entries.length < 2;
-    dialog.querySelector('.scan-footer .scan-note').textContent = entries.some(entry => entry.scan.fromPdf)
+    dialog.querySelector('.scan-footer .scan-note').textContent = session.capture ? 'First crop the original photo. Whitening starts after you confirm.' : entries.some(entry => entry.scan.fromPdf)
       ? 'Saving cleanup turns edited PDF pages into scanned images. Other PDF pages keep their text and graphics.'
       : 'Save, then use your usual PDF export controls.';
     setPageOptions(session.items[0]?.pageOptions); open(); await selectItem(session.items[0]?.id || null);
     if (current()?.warning) say(current().warning, true);
   }
+  async function reviewCapture(file) {
+    let canvas;
+    try { canvas = await decode(file, 1600); }
+    catch (error) { window.pdfolioScannerBridge?.notify(error.message, 'err'); return; }
+    const thumb = document.createElement('canvas');
+    thumb.width = 130; thumb.height = Math.round(canvas.height / canvas.width * 130); thumb.getContext('2d').drawImage(canvas, 0, 0, thumb.width, thumb.height);
+    const scan = { file, thumbnail: thumb.toDataURL('image/jpeg', .65), corners: core.fullFrame(), detected: false, autoCrop: true,
+      rotation: 0, settings: defaults(), pageOptions: defaultPageOptions() };
+    await editPages([{ id: 'capture_' + crypto.randomUUID(), rotation: 0, scan }], { capture: true });
+    const id = session.active;
+    if (!dialog.open) { canvas.width = canvas.height = 1; return; }
+    setBusy(true); say('Finding the paper edges on the original photo…');
+    try {
+      const detection = await request('detect', pixels(canvas));
+      if (!dialog.open || session.active !== id) return;
+      Object.assign(current(), detection); drawCorners(); updatePaperInfo();
+      say(detection.detected ? 'Check the proposed crop, adjust the corners, then tap Use crop.' : 'No reliable crop found. Drag the four corners around the paper, or explicitly keep the full image.');
+    } catch (_) { if (dialog.open && session.active === id) say('Automatic detection is unavailable. You can adjust the corners manually before processing.', true); }
+    finally { if (dialog.open && session.active === id) { session.preparingCapture = false; setBusy(false); } canvas.width = canvas.height = 1; }
+  }
+  function confirmCaptureCrop() {
+    if (session.busy || !session.source) return;
+    session.cropConfirmed = true; session.view = 'result'; dialog.dataset.panel = 'result';
+    showViews(); updateControls(); say('Cropping first, then cleaning the page…'); schedulePreview();
+  }
+  $('retake').onclick = () => { dialog.close(); setTimeout(openCamera, 0); };
   function renderList() {
     $('list').replaceChildren();
     session.items.forEach((item, index) => {
@@ -281,7 +372,7 @@
       if (session.active !== id) return;
       session.source = canvas;
       const source = $('source'); source.width = canvas.width; source.height = canvas.height; source.getContext('2d').drawImage(canvas, 0, 0);
-      drawCorners(); showViews(); fitPhoto();
+      drawCorners(); showViews(); fitPhoto(); updatePaperInfo();
       say(item.boundaryLimited ? 'Kept the full image to protect text near folded or incomplete page edges. Text alignment is automatic.' : item.protectedText ? 'Kept the full image because the detected crop could exclude text. Adjust corners if needed.' : item.detected ? 'Edges detected with room around the paper. Check all four corners.' : 'No clear document boundary found. Drag the corners to the paper edges, or keep the full image.');
       schedulePreview();
     } catch (error) { say(error.message, true); }
@@ -307,16 +398,24 @@
     $('empty').hidden = hasItem;
     $('photo').hidden = !hasItem || !session.source || session.view !== 'crop';
     $('page').hidden = !hasItem || session.view !== 'result' || !session.result;
-    $('tab-crop').setAttribute('aria-pressed', String(session.view === 'crop'));
-    $('tab-result').setAttribute('aria-pressed', String(session.view === 'result'));
+    $('tab-crop').setAttribute('aria-pressed', String(dialog.dataset.panel !== 'settings' && session.view === 'crop'));
+    $('tab-result').setAttribute('aria-pressed', String(dialog.dataset.panel !== 'settings' && session.view === 'result'));
+    $('tab-settings').setAttribute('aria-pressed', String(dialog.dataset.panel === 'settings'));
     $('help').textContent = session.view === 'crop' ? 'Drag the four corners to the paper edges. Arrow keys move a focused corner; Shift moves faster.' : 'This is your PDF page layout. Compare with the original, then tune the finish on the right.';
   }
-  $('tab-crop').onclick = () => { session.view = 'crop'; showViews(); fitPhoto(); };
-  $('tab-result').onclick = () => { session.view = 'result'; showViews(); schedulePreview(); };
+  $('tab-crop').onclick = () => { session.view = 'crop'; dialog.dataset.panel = 'crop'; showViews(); fitPhoto(); };
+  $('tab-result').onclick = () => {
+    if (session.capture && !session.cropConfirmed) { confirmCaptureCrop(); return; }
+    session.view = 'result'; dialog.dataset.panel = 'result'; showViews(); schedulePreview();
+  };
+  $('tab-settings').onclick = () => {
+    if (session.capture && !session.cropConfirmed) { say('Confirm the crop before applying cleanup settings.'); return; }
+    dialog.dataset.panel = 'settings'; showViews();
+  };
   function fitPhoto() {
     if (!session.source) return;
     const viewport = $('viewport');
-    const available = Math.max(180, viewport.clientHeight - 60);
+    const available = Math.max(60, viewport.clientHeight - 50);
     $('photo').style.setProperty('--scan-fit', Math.min(780, available * session.source.width / session.source.height) + 'px');
     const page = $('page');
     page.style.width = Math.max(100, Math.min(viewport.clientWidth - 60, available * page.width / page.height)) + 'px';
@@ -335,7 +434,11 @@
     const corners = current().corners.map(p => ({ ...p }));
     corners[index] = { x: Math.max(0, Math.min(1, point.x)), y: Math.max(0, Math.min(1, point.y)) };
     if (!core.validQuad(corners)) return;
-    current().corners = corners; current().autoCrop = false; drawCorners(); schedulePreview();
+    current().corners = corners; current().autoCrop = false; cropChanged(); drawCorners(); schedulePreview();
+  }
+  function cropChanged() {
+    if (session.capture) { session.cropConfirmed = false; session.result = null; session.view = 'crop'; dialog.dataset.panel = 'crop'; showViews(); }
+    updateControls(); updatePaperInfo();
   }
   function loupe(index) {
     if (!session.source) return;
@@ -380,13 +483,13 @@
   };
   $('reset').onclick = () => { editTargets().forEach(item => item.settings = defaults()); readSettings(); schedulePreview(); };
   $('apply').onclick = () => { session.items.forEach(item => item.settings = { ...current().settings }); say('Finish applied to all scans. Each crop is preserved.'); schedulePreview(); };
-  $('full').onclick = () => { current().corners = core.fullFrame(); current().autoCrop = false; drawCorners(); schedulePreview(); say('Using the whole image.'); };
+  $('full').onclick = () => { current().corners = core.fullFrame(); current().autoCrop = false; cropChanged(); drawCorners(); schedulePreview(); say('Using the whole image.'); };
   $('rotate').onclick = () => { current().rotation = (current().rotation + 90) % 360; session.view = 'result'; showViews(); schedulePreview(); };
   $('detect').onclick = async () => {
     if (!session.source) return;
     const item = current(); setBusy(true); say('Looking for document edges…');
     try {
-      const detection = await request('detect', pixels(session.source)); Object.assign(item, detection, { autoCrop: true }); drawCorners();
+      const detection = await request('detect', pixels(session.source)); Object.assign(item, detection, { autoCrop: true }); cropChanged(); drawCorners();
       session.view = 'crop'; showViews(); say(detection.detected ? 'Edges detected. Check each corner.' : 'No clear boundary found. Adjust the corners manually.');
     } catch (error) { say(error.message, true); }
     finally { setBusy(false); schedulePreview(); }
@@ -401,32 +504,46 @@
   }
   $('up').onclick = () => reorder(-1); $('down').onclick = () => reorder(1);
   const pageOptions = () => ({ paper: $('paper').value, width: $('width').value, height: $('height').value, orientation: $('orientation').value, margin: $('margin').value, dpi: Number($('dpi').value) });
+  function updatePaperInfo() {
+    if (!current() || !session.source) return;
+    try {
+      const dimensions = core.cropSize(current().corners, session.source.width, session.source.height, current().rotation);
+      const match = core.matchPaper(dimensions[0] / dimensions[1]);
+      $('paper-info').textContent = current().pageOptions.paper === 'auto'
+        ? match.paper === 'original' ? 'No close standard match: Free size will follow this crop. You can choose a standard size.' : 'Estimated ' + ({ a4: 'A4 (A-series shapes default to A4)', letter: 'US Letter', legal: 'US Legal', tabloid: 'Tabloid' })[match.paper] + '. Based on crop proportions; override if needed.'
+        : 'Your chosen paper size is used. Free size follows each page’s own crop.';
+    } catch (_) { /* Crop controls already validate the geometry. */ }
+  }
   for (const id of ['paper', 'width', 'height', 'orientation', 'margin', 'dpi']) $(id).addEventListener('input', () => {
     editTargets().forEach(item => { item.pageOptions = { ...pageOptions() }; });
     $('custom').hidden = $('paper').value !== 'custom'; updateControls();
+    updatePaperInfo();
     if (session.result) drawPage(session.result); // Page layout does not need another image cleanup.
   });
   function schedulePreview() {
     ++session.revision; clearTimeout(previewTimer);
-    if (!session.source || session.busy || !current()) return;
+    if (!session.source || session.busy || !current() || (session.capture && !session.cropConfirmed)) return;
     previewTimer = setTimeout(renderPreview, 160);
   }
   async function renderPreview() {
-    if (!session.source || !current() || session.busy) return;
+    if (!session.source || !current() || session.busy || (session.capture && !session.cropConfirmed)) return;
     const revision = session.revision, item = current();
     try {
       const result = await request('process', pixels(session.source), { corners: item.corners, settings: item.settings, rotation: item.rotation, maxEdge: 1600, cleanBackground: item.autoCrop });
       if (revision !== session.revision || session.busy) return;
       const canvas = document.createElement('canvas'); canvas.width = result.width; canvas.height = result.height;
+      const crop = core.cropSize(item.corners, session.source.width, session.source.height, item.rotation); canvas.scanAspect = crop[0] / crop[1];
       canvas.getContext('2d').putImageData(new ImageData(result.data, result.width, result.height), 0, 0);
       session.result = canvas; drawPage(canvas); if (!comparing) showViews();
+      updateControls();
+      if (session.capture && !layoutError) say('Crop applied. Review the cleaned page, adjust settings, or add it to the document.');
       if (result.deskewAngle && !layoutError) $('help').textContent += ` Text straightened ${Math.abs(result.deskewAngle).toFixed(2)}° on this page.`;
     } catch (error) { if (revision === session.revision) say(error.message, true); }
   }
   let layoutError = false;
   function drawPage(image) {
     try {
-      const layout = core.pageLayout(current().pageOptions, image.width, image.height);
+      const layout = core.pageLayout(current().pageOptions, image.width, image.height, image.scanAspect);
       const page = $('page'), scale = Math.min(1000 / layout.width, 1100 / layout.height);
       page.width = Math.round(layout.width * scale); page.height = Math.round(layout.height * scale);
       const ctx = page.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, page.width, page.height);
@@ -448,7 +565,7 @@
     if (!window.PDFLib) throw new Error('PDF tools have not loaded. Check your connection and reload.');
     const source = await decode(item.file, 4096);
     const size = core.cropSize(item.corners, source.width, source.height, item.rotation);
-    const estimate = core.pageLayout(options, ...size);
+    const cropAspect = size[0] / size[1], estimate = core.pageLayout(options, ...size, cropAspect);
     let canvas = source;
     if (!skipProcessing) {
       const result = await request('process', pixels(source), { corners: item.corners, settings: item.settings,
@@ -463,13 +580,14 @@
     const data = await (await blob(canvas, binary ? 'image/png' : 'image/jpeg', item.settings.mode === 'document' ? .85 : .94)).arrayBuffer(); canvas.width = canvas.height = 1;
     const pdf = await PDFLib.PDFDocument.create(); pdf.setCreator('PDFolio');
     const embedded = binary ? await pdf.embedPng(data) : await pdf.embedJpg(data);
-    const layout = core.pageLayout(options, width, height), page = pdf.addPage([layout.width, layout.height]);
+    const layout = core.pageLayout(options, width, height, cropAspect), page = pdf.addPage([layout.width, layout.height]);
     page.drawRectangle({ x: 0, y: 0, width: layout.width, height: layout.height, color: PDFLib.rgb(1, 1, 1) });
     page.drawImage(embedded, { x: layout.x, y: layout.y, width: layout.imageWidth, height: layout.imageHeight });
     return pdf.save();
   }
   async function saveChanges() {
     if (session.busy) return;
+    if (session.capture && !session.cropConfirmed) { confirmCaptureCrop(); return; }
     setBusy(true); ++session.revision; clearTimeout(previewTimer);
     try {
       const edits = [];
@@ -480,7 +598,9 @@
         const scan = { ...item, pageOptions: { ...options }, warning: undefined };
         edits.push({ id: item.id, bytes, scan });
       }
-      await window.pdfolioScannerBridge.savePhotos(edits, session.originalIds); dialog.close();
+      if (session.capture) await window.pdfolioScannerBridge.addScans(edits);
+      else await window.pdfolioScannerBridge.savePhotos(edits, session.originalIds);
+      dialog.close();
     } catch (error) { say(error.message, true); }
     finally { setBusy(false); }
   }
