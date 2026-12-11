@@ -207,3 +207,48 @@ test('a sheet overlapping a printed book and another white page wins over the en
   const expected=[{x:.2,y:200/1100},{x:630/800,y:198/1100},{x:650/800,y:930/1100},{x:145/800,y:920/1100}];
   result.corners.forEach((p,i)=>{expect(Math.abs(p.x-expected[i].x),JSON.stringify(result)).toBeLessThan(.045);expect(Math.abs(p.y-expected[i].y),JSON.stringify(result)).toBeLessThan(.045);});
 });
+
+for(const recoverable of [true,false])test(`a printed rule cannot discard a header when the outer top is ${recoverable?'visible':'outside the photo'}`,async({page})=>{
+  const seed=[{x:.16,y:.17},{x:.9,y:.18},{x:.9,y:.92},{x:.1,y:.9}];
+  // Reproduce the bad candidate independently of contour extraction, then run
+  // the real recovery and text validation on the image. No private photo fixture.
+  await page.route('**/scanner-worker.js',async route=>{
+    const response=await route.fetch(),body=(await response.text()).replace('let protectedText = false, boundaryLimited = false;',
+      `best=${JSON.stringify(seed)}; usedFitted=false; let protectedText = false, boundaryLimited = false;`);
+    await route.fulfill({response,body});
+  });
+  await page.goto('/');
+  const results=await page.evaluate(async recoverable=>{
+    const c=document.createElement('canvas');c.width=1000;c.height=1400;const ctx=c.getContext('2d');
+    ctx.fillStyle='#414b74';ctx.fillRect(0,0,c.width,c.height);
+    const top=recoverable?125:0;
+    ctx.fillStyle='#e8e3d8';ctx.beginPath();ctx.moveTo(170,top);ctx.lineTo(900,top+10);ctx.lineTo(900,1290);ctx.lineTo(100,1260);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#222';ctx.font='bold 24px sans-serif';ctx.fillText('DOCUMENT HEADER — KEEP THIS',205,top+43);
+    ctx.font='18px sans-serif';ctx.fillText('Reference and account details above the table',205,top+72);
+    ctx.strokeStyle='#444';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(160,238);ctx.lineTo(900,252);ctx.stroke();
+    for(let row=0;row<3;row++){
+      ctx.strokeRect(200,290+row*235,660,130);
+      for(let i=0;i<4;i++)ctx.fillText('Printed form details and values',215,315+row*235+i*25);
+    }
+    const w=new Worker('scanner-worker.js'),results=[];
+    try{
+      for(const height of [800,1400,2200]){
+        const scaled=document.createElement('canvas');scaled.width=Math.round(height*1000/1400);scaled.height=height;scaled.getContext('2d').drawImage(c,0,0,scaled.width,height);
+        const result=await new Promise((resolve,reject)=>{w.onmessage=({data})=>data.error?reject(new Error(data.error)):resolve(data.result);w.onerror=reject;w.postMessage({id:height,type:'detect',image:scaled.getContext('2d').getImageData(0,0,scaled.width,height)});});
+        results.push({height,...result});
+      }
+    }finally{w.terminate();}
+    return results;
+  },recoverable);
+  for(const result of results){
+    if(recoverable){
+      expect(result.detected,JSON.stringify(result)).toBe(true);
+      expect(Math.max(result.corners[0].y,result.corners[1].y),JSON.stringify(result)).toBeLessThan(.12);
+      const header=[{x:.205,y:153/1400},{x:.78,y:197/1400}];
+      for(const p of header)expect(result.corners.every((a,i)=>{const b=result.corners[(i+1)%4];return(b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)>=0;})).toBe(true);
+    }else{
+      expect(result.detected,JSON.stringify(result)).toBe(false);expect(result.protectedText).toBe(true);
+      expect(result.corners).toEqual([{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}]);
+    }
+  }
+});

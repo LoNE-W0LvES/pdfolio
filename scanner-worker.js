@@ -22,7 +22,9 @@ function textMask(cv, gray) {
   const boxes = [];
   try {
     cv.adaptiveThreshold(gray, binary, 255, cv.ADAPTIVE_THRESH_GAUSSIAN_C, cv.THRESH_BINARY_INV, 31, 16);
-    cv.findContours(binary, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+    // Form borders can enclose headers and whole tables. Include nested text
+    // contours so a page outline cannot hide the very ink the crop must keep.
+    cv.findContours(binary, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
     const destination = clean.data, source = binary.data;
     for (let i = 0; i < contours.size(); i++) {
       const contour = contours.get(i);
@@ -175,8 +177,8 @@ function fitOpenPaperEdges(cv, edges, width, height, paperQuality, gray) {
   } finally { segments.delete(); }
 }
 
-function paperEdgeContrast(gray, a, b) {
-  const width = gray.cols, height = gray.rows, offset = Math.max(4, Math.min(width,height) * .012);
+function paperEdgeContrast(gray, a, b, distance = .012) {
+  const width = gray.cols, height = gray.rows, offset = Math.max(3, Math.min(width,height) * distance);
     const dx = (b.x-a.x)*(width-1), dy = (b.y-a.y)*(height-1), length = Math.hypot(dx,dy), differences = [];
     for (let j = 2; j <= 18; j++) {
       const x = (a.x+(b.x-a.x)*j/20)*(width-1), y = (a.y+(b.y-a.y)*j/20)*(height-1);
@@ -191,6 +193,43 @@ function paperEdgeContrast(gray, a, b) {
 
 function physicalPaperEdges(gray, corners) {
   return corners.filter((a,i)=>paperEdgeContrast(gray,a,corners[(i+1)%4])>18).length;
+}
+
+function sustainedPaperEdge(gray, a, b) {
+  return Math.min(...[.006,.014,.028].map(distance=>paperEdgeContrast(gray,a,b,distance)));
+}
+
+function recoverOuterPaper(gray, corners, boxes) {
+  const width = gray.cols-1, height = gray.rows-1, limit = Math.min(width,height)*.12;
+  const lines = corners.map((a,i)=>{
+    const b = corners[(i+1)%4], dx=(b.x-a.x)*width, dy=(b.y-a.y)*height, length=Math.hypot(dx,dy);
+    const nx=-dy/length, ny=dx/length;
+    let shift=0, consecutive=0, first=0;
+    const excludedInk=boxes.filter(box=>{
+      const x=box.x+box.width/2-a.x*width,y=box.y+box.height/2-a.y*height;
+      const projection=(x*dx+y*dy)/(length*length),distance=x*nx+y*ny;
+      return projection>.02&&projection<.98&&distance< -2&&distance> -limit;
+    }).length;
+    if(excludedInk&&sustainedPaperEdge(gray,a,b)<16){
+      for(let distance=2;distance<=limit;distance+=2){
+        const p={x:a.x-nx*distance/width,y:a.y-ny*distance/height};
+        const q={x:b.x-nx*distance/width,y:b.y-ny*distance/height};
+        if(sustainedPaperEdge(gray,p,q)>18){
+          if(!consecutive)first=distance;
+          if(++consecutive>=3){shift=first+2;break;}
+        }else consecutive=0;
+      }
+    }
+    return{nx,ny,c:nx*a.x*width+ny*a.y*height-shift};
+  });
+  const recovered=lines.map((line,i)=>{
+    const previous=lines[(i+3)%4], determinant=line.nx*previous.ny-previous.nx*line.ny;
+    return{x:(line.c*previous.ny-previous.c*line.ny)/determinant/width,
+      y:(line.nx*previous.c-previous.nx*line.c)/determinant/height};
+  });
+  if(recovered.some(p=>p.x<-.01||p.x>1.01||p.y<-.01||p.y>1.01))return corners;
+  const clipped=recovered.map(p=>({x:Math.max(0,Math.min(1,p.x)),y:Math.max(0,Math.min(1,p.y))}));
+  return ScanCore.validQuad(clipped)&&corners.every(p=>includesPoint(clipped,p))?clipped:corners;
 }
 
 function detect(cv, image) {
@@ -281,10 +320,14 @@ function detect(cv, image) {
       if (frameContacts >= 3 && ScanCore.area(best) > .8 && insetCorner) { best = null; boundaryLimited = true; }
     }
     if (best) {
-      best = ScanCore.expandQuad(best, usedFitted ? .003 : .008);
-      const physicalBoundary = physicalPaperEdges(gray, best) >= 2;
       const evidence = textMask(cv, gray);
       try {
+        // An internal table/header rule can resemble a page edge. Recovery only
+        // expands where ink was excluded, requiring a persistent background step.
+        best = recoverOuterPaper(gray, best, evidence.boxes);
+        best = ScanCore.expandQuad(best, usedFitted ? .003 : .008);
+        const physicalBoundary = physicalPaperEdges(gray, best) >= 2;
+        const sideEvidence=best.map((a,i)=>sustainedPaperEdge(gray,a,best[(i+1)%4]));
         const tones = [], paperPixels = [], samples = gray.data, stride = Math.max(1, Math.ceil(Math.max(image.width, image.height) / 120));
         for (let y = 0; y < image.height; y += stride) for (let x = 0; x < image.width; x += stride) {
           if (includesPoint(best, { x: x / image.width, y: y / image.height })) { tones.push(samples[y * image.width + x]); paperPixels.push(y * image.width + x); }
@@ -301,6 +344,13 @@ function detect(cv, image) {
             // Print on a book/table is external to a sheet with visible paper
             // edges. Keep the text guard for ink crossing the proposed border.
             const center = { x: (box.x + box.width / 2) / image.width, y: (box.y + box.height / 2) / image.height };
+            const unsupportedSide=best.some((a,i)=>{
+              const b=best[(i+1)%4],dx=b.x-a.x,dy=b.y-a.y;
+              const cross=dx*(center.y-a.y)-dy*(center.x-a.x);
+              const projection=((center.x-a.x)*dx+(center.y-a.y)*dy)/(dx*dx+dy*dy);
+              return cross<-.0001&&projection>.02&&projection<.98&&sideEvidence[i]<16;
+            });
+            if(unsupportedSide){outside.push(box);continue;}
             const distance = Math.min(...best.map((a, i) => {
               const b = best[(i + 1) % 4], dx = b.x - a.x, dy = b.y - a.y;
               const t = Math.max(0, Math.min(1, ((center.x - a.x) * dx + (center.y - a.y) * dy) / (dx * dx + dy * dy)));

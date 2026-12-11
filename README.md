@@ -16,7 +16,7 @@ Import PDFs and document photos together through **Browse Files**, **Open Files*
 
 - **📷 Document Scanner**:
   - Automatic document boundary detection with OpenCV.js, using both edges and light/dark segmentation.
-  - Four draggable crop corners with a magnifier and keyboard adjustment. Long paper edges can reconstruct a folded corner and crop the visible table even when the sheet touches the photo frame. Nearby edge marks expand only the necessary crop edges; distant notes or unreliable boundaries still preserve the full image.
+  - Four draggable crop corners with a magnifier and keyboard adjustment. Long paper edges can reconstruct a folded corner and crop the visible table even when the sheet touches the photo frame. Nested text inside printed form borders is checked before a crop is accepted. If a table rule excludes a header, only the affected side searches outward for a sustained paper boundary; nearby edge marks expand only the necessary edges. Unverifiable boundaries preserve the full image.
   - Perspective correction, automatic text and column alignment, and 90° rotation, with an original-photo comparison. Deskew expands the output canvas with white space rather than clipping rotated content.
   - **Document · white paper** is the default: estimates paper illumination, whitens the background, and automatically sets the dark end from printed ink for clearer text.
   - Clean color, grayscale, adaptive black & white, and original-color alternatives for different content.
@@ -135,7 +135,7 @@ npx playwright install chromium
 npm test
 ```
 
-Tests use installed Google Chrome on Windows when available, otherwise Playwright's Chromium. Set `PLAYWRIGHT_CHANNEL` to override the browser channel. Checks cover crop validation, folded corners with frame contact, noisy-background handling, deskew and column alignment with edge marks, live batch sync, scan-PDF imports, digital text, capture/review/save order, kept/discarded batch order and resume, camera switching, late detection cancellation, conditional torch/flash calls, automatic paper matching, and touch layouts in portrait/landscape. Camera tests use simulated video devices, mocked light capabilities, and the native file-return contract. They verify mobile-first routing, cancellation, fallback, repeated native captures, and desktop choice; they do not launch a physical phone camera app or verify its flash. `npm start` serves production assets at `http://127.0.0.1:8000` without rewriting CDN URLs.
+Tests use installed Google Chrome on Windows when available, otherwise Playwright's Chromium. Set `PLAYWRIGHT_CHANNEL` to override the browser channel. Checks cover internal-rule/header recovery at multiple resolutions, unverified-side text protection, crop validation, folded corners with frame contact, noisy-background handling, deskew and column alignment with edge marks, live batch sync, scan-PDF imports, digital text, capture/review/save order, kept/discarded batch order and resume, camera switching, late detection cancellation, conditional torch/flash calls, automatic paper matching, and touch layouts in portrait/landscape. Camera tests use simulated video devices, mocked light capabilities, and the native file-return contract. They verify mobile-first routing, cancellation, fallback, repeated native captures, and desktop choice; they do not launch a physical phone camera app or verify its flash. `npm start` serves production assets at `http://127.0.0.1:8000` without rewriting CDN URLs.
 
 ---
 
