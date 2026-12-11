@@ -1,5 +1,15 @@
 const { test, expect } = require('@playwright/test');
+const openBrowser = async page => { await page.locator('#btn-camera').click(); await page.locator('#camera-browser').click(); };
 test.use({ permissions: ['camera'], launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] } });
+
+test('desktop offers camera-app photos and browser capture before requesting a webcam',async({page})=>{
+  await page.goto('/');await page.locator('#btn-camera').click();await expect(page.locator('#camera-launch')).toBeVisible();
+  expect(await page.locator('#camera-video').evaluate(video=>video.srcObject)).toBe(null);
+  const pending=page.waitForEvent('filechooser');await page.locator('#camera-open-native').click();const chooser=await pending;
+  expect(await chooser.element().getAttribute('accept')).toBe('image/*');await page.locator('#camera-native-file').dispatchEvent('cancel');
+  await expect(page.locator('#camera-launch')).toBeVisible();await expect(page.locator('#camera-capture')).not.toBeVisible();
+  await page.locator('#camera-browser').click();await expect(page.locator('#camera-capture')).toBeEnabled();
+});
 
 test('Camera opens a real media stream, captures to the grid and stops tracks on capture and close', async ({ page }) => {
   let pickers = 0; page.on('filechooser', () => pickers++);
@@ -8,7 +18,7 @@ test('Camera opens a real media stream, captures to the grid and stops tracks on
     window.Worker = class extends NativeWorker { postMessage(message, ...rest) { window.scanMessages.push({ type: message.type, corners: message.corners }); return super.postMessage(message, ...rest); } };
   });
   await page.goto('/'); await expect(page.locator('#btn-scan')).toHaveCount(0);
-  await page.locator('#btn-camera').click(); await expect(page.locator('#camera-dialog')).toBeVisible();
+  await openBrowser(page); await expect(page.locator('#camera-dialog')).toBeVisible();
   await expect(page.locator('#camera-capture')).toBeEnabled();
   expect(await page.locator('#camera-video').evaluate(video => video.videoWidth > 0 && !!video.srcObject)).toBe(true);
   await page.evaluate(() => { window.testCamera = document.getElementById('camera-video').srcObject; });
@@ -32,7 +42,7 @@ test('Camera opens a real media stream, captures to the grid and stops tracks on
   expect(await page.evaluate(() => window.scanMessages.filter(message => message.type === 'process').every(message => message.corners[0].x >= .09 && message.corners[0].y >= .09))).toBe(true);
   await page.locator('#scan-add').click(); await expect(page.locator('#scan-dialog')).not.toBeVisible();
   await expect(page.locator('#grid .pcard')).toHaveCount(1); await expect(page.locator('.scan-page-edit')).toBeVisible();
-  await page.locator('#btn-camera').click(); await expect(page.locator('#camera-capture')).toBeEnabled();
+  await openBrowser(page); await expect(page.locator('#camera-capture')).toBeEnabled();
   await expect(page.locator('#camera-batch-count')).toHaveText('0');
   await page.evaluate(() => { window.testCamera = document.getElementById('camera-video').srcObject; });
   await page.keyboard.press('Escape'); await expect(page.locator('#camera-dialog')).not.toBeVisible();
@@ -52,7 +62,7 @@ test('torch controls apply supported constraints and release the light on close'
       window.lightTrack = track; return stream;
     };
   });
-  await page.goto('/'); await page.locator('#btn-camera').click(); await expect(page.locator('#camera-capture')).toBeEnabled();
+  await page.goto('/'); await openBrowser(page); await expect(page.locator('#camera-capture')).toBeEnabled();
   await expect(page.locator('#camera-light')).toBeEnabled(); await expect(page.locator('#camera-light')).toHaveAttribute('aria-label',/Light off/);
   await page.locator('#camera-light').click(); await expect(page.locator('#camera-status')).toContainText('Light on');
   await expect(page.locator('#camera-light')).toHaveAttribute('aria-pressed','true');
@@ -77,7 +87,7 @@ test('native photo flash mode is passed to takePhoto before crop review', async 
       }
     };
   });
-  await page.goto('/'); await page.locator('#btn-camera').click(); await expect(page.locator('#camera-capture')).toBeEnabled();
+  await page.goto('/'); await openBrowser(page); await expect(page.locator('#camera-capture')).toBeEnabled();
   await expect(page.locator('#camera-light')).toHaveAttribute('aria-label',/Flash off/);
   await page.locator('#camera-light').click(); await expect(page.locator('#camera-light')).toHaveAttribute('data-mode','flash');
   await page.locator('#camera-light').click(); await expect(page.locator('#camera-light')).toHaveAttribute('data-mode','auto');
@@ -96,7 +106,7 @@ test('camera permission failure supports retry and closing a pending request can
     window.actualGetMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
   });
-  await page.locator('#btn-camera').click(); await expect(page.locator('#camera-status')).toContainText('permission was denied');
+  await openBrowser(page); await expect(page.locator('#camera-status')).toContainText('permission was denied');
   await expect(page.locator('#camera-capture')).toBeDisabled();
   await page.evaluate(() => navigator.mediaDevices.getUserMedia = window.actualGetMedia);
   await page.locator('#camera-retry').click(); await expect(page.locator('#camera-capture')).toBeEnabled();
@@ -106,7 +116,7 @@ test('camera permission failure supports retry and closing a pending request can
       window.releasePermission = async () => { const stream = await window.actualGetMedia(constraints); window.testLateCamera = stream; resolve(stream); };
     });
   });
-  await page.locator('#btn-camera').click(); await page.locator('#camera-close').click();
+  await openBrowser(page); await page.locator('#camera-close').click();
   await page.evaluate(() => window.releasePermission());
   await expect.poll(() => page.evaluate(() => window.testLateCamera.getTracks().every(track => track.readyState === 'ended'))).toBe(true);
   await expect(page.locator('#camera-dialog')).not.toBeVisible();
@@ -135,12 +145,12 @@ test('capture more keeps page order, discard removes only the current shot, and 
       return add(edits);
     };
   });
-  await page.locator('#btn-camera').click();await expect(page.locator('#camera-capture')).toBeEnabled();
+  await openBrowser(page);await expect(page.locator('#camera-capture')).toBeEnabled();
   await page.locator('#camera-capture').click();await expect(page.locator('#camera-more')).toBeEnabled();await page.locator('#camera-more').click();
   await expect(page.locator('#camera-capture')).toBeEnabled();await expect(page.locator('#camera-batch-count')).toHaveText('1');
   await page.locator('#camera-capture').click();await expect(page.locator('#camera-next')).toBeEnabled();await page.locator('#camera-discard').click();
   await expect(page.locator('#camera-capture')).toBeEnabled();await expect(page.locator('#camera-batch-count')).toHaveText('1');
-  await page.locator('#camera-close').click();await page.locator('#btn-camera').click();await expect(page.locator('#camera-batch-count')).toHaveText('1');
+  await page.locator('#camera-close').click();await openBrowser(page);await expect(page.locator('#camera-batch-count')).toHaveText('1');
   await expect(page.locator('#camera-capture')).toBeEnabled();await page.locator('#camera-capture').click();await expect(page.locator('#camera-next')).toBeEnabled();
   expect(await page.evaluate(()=>window.scanMessages.filter(type=>type==='detect').length)).toBe(3);
   expect(await page.evaluate(()=>window.scanMessages.includes('process'))).toBe(false);
@@ -149,12 +159,12 @@ test('capture more keeps page order, discard removes only the current shot, and 
   await expect(page.locator('#scan-add')).toHaveText('Add 2 pages');await expect(page.locator('#scan-add')).toBeEnabled();
   await page.locator('#scan-brightness').fill('7');await page.locator('#scan-retake').click();await expect(page.locator('#camera-batch-count')).toHaveText('2');
   await page.locator('#camera-batch').click();await expect(page.locator('#scan-brightness')).toHaveValue('7');
-  await page.locator('#scan-close').click();await page.locator('#btn-camera').click();await page.locator('#camera-batch').click();
+  await page.locator('#scan-close').click();await openBrowser(page);await page.locator('#camera-batch').click();
   await expect(page.locator('.scan-thumb')).toHaveCount(2);await page.locator('#scan-add').click();await expect(page.locator('#scan-page')).toBeVisible();
   await expect(page.locator('#scan-add')).toBeEnabled();await page.locator('#scan-add').click();
   await expect(page.locator('#scan-dialog')).not.toBeVisible();await expect(page.locator('#grid .pcard')).toHaveCount(2);
   expect(await page.evaluate(()=>window.savedMarkers)).toEqual([50,150]);
-  await page.locator('#btn-camera').click();await expect(page.locator('#camera-batch-count')).toHaveText('0');
+  await openBrowser(page);await expect(page.locator('#camera-batch-count')).toHaveText('0');
 });
 
 test('phone camera switch and device sheet select real tracks and release the previous camera',async({page})=>{
@@ -168,7 +178,7 @@ test('phone camera switch and device sheet select real tracks and release the pr
       window.cameraStreams.push(stream);return stream;
     };
   });
-  await page.goto('/');await page.locator('#btn-camera').click();await expect(page.locator('#camera-switch')).toBeEnabled();
+  await page.goto('/');await openBrowser(page);await expect(page.locator('#camera-switch')).toBeEnabled();
   await expect(page.locator('#camera-device-name')).toHaveText('Back camera');await page.getByRole('button',{name:'Switch to front camera',exact:true}).click();
   await expect(page.locator('#camera-device-name')).toHaveText('Front camera');await expect(page.locator('#camera-switch')).toBeEnabled();
   expect(await page.evaluate(()=>window.cameraStreams[0].getTracks().every(track=>track.readyState==='ended'))).toBe(true);
@@ -188,7 +198,7 @@ test('discard while edge detection is pending ignores its late result',async({pa
       return super.postMessage(message,...rest);
     }};
   });
-  await page.goto('/');await page.locator('#btn-camera').click();await expect(page.locator('#camera-capture')).toBeEnabled();
+  await page.goto('/');await openBrowser(page);await expect(page.locator('#camera-capture')).toBeEnabled();
   await page.locator('#camera-capture').click();await expect(page.locator('#camera-review')).toBeVisible();await expect(page.locator('#camera-next')).toBeDisabled();
   await page.locator('#camera-discard').click();await expect(page.locator('#camera-capture')).toBeEnabled();await page.evaluate(()=>window.releaseEdges());
   await expect(page.locator('#camera-review')).not.toBeVisible();await expect(page.locator('#camera-batch-count')).toHaveText('0');
@@ -196,5 +206,5 @@ test('discard while edge detection is pending ignores its late result',async({pa
   await expect(page.locator('#camera-batch-count')).toHaveText('1');await expect(page.locator('#camera-capture')).toBeEnabled();
   await page.locator('#camera-batch').click();await expect(page.locator('.scan-thumb')).toHaveCount(1);
   await page.locator('#scan-remove').click();await expect(page.locator('#scan-add')).toHaveText('Discard captured pages');await page.locator('#scan-add').click();
-  await expect(page.locator('#scan-dialog')).not.toBeVisible();await page.locator('#btn-camera').click();await expect(page.locator('#camera-batch-count')).toHaveText('0');
+  await expect(page.locator('#scan-dialog')).not.toBeVisible();await openBrowser(page);await expect(page.locator('#camera-batch-count')).toHaveText('0');
 });

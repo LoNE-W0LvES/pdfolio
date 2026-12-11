@@ -49,16 +49,16 @@ function includesPoint(quad, point) {
   });
 }
 
-function fitPaperEdges(cv, mask, width, height) {
+function fitPaperEdges(cv, mask, width, height, paperQuality = () => 1) {
   const contours = new cv.MatVector(), hierarchy = new cv.Mat();
   let best = null, bestArea = 0;
   try {
-    cv.findContours(mask, contours, hierarchy, cv.RETR_EXTERNAL, cv.CHAIN_APPROX_SIMPLE);
+    cv.findContours(mask, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
     for (let i = 0; i < contours.size(); i++) {
       const contour = contours.get(i), hull = new cv.Mat(), polygon = new cv.Mat();
       try {
         const area = Math.abs(cv.contourArea(contour)) / (width * height);
-        if (area < .5 || area < bestArea) continue;
+        if (area < .2) continue;
         cv.convexHull(contour, hull);
         cv.approxPolyDP(hull, polygon, cv.arcLength(hull, true) * .003, true);
         const sides = {};
@@ -92,10 +92,13 @@ function fitPaperEdges(cv, mask, width, height) {
           intersection(sides.bottom, sides.right), intersection(sides.bottom, sides.left)];
         if (corners.some(p => !p || p.x < -.025 || p.x > 1.025 || p.y < -.025 || p.y > 1.025)) continue;
         const clipped = corners.map(p => ({ x: Math.max(0, Math.min(1, p.x)), y: Math.max(0, Math.min(1, p.y)) }));
-        if (!ScanCore.validQuad(clipped) || ScanCore.area(clipped) < .5) continue;
+        if (!ScanCore.validQuad(clipped) || ScanCore.area(clipped) < .2) continue;
         // Four frame edges give no information about where the sheet ends.
         if (clipped.every((p, j) => Math.hypot(p.x - ScanCore.fullFrame()[j].x, p.y - ScanCore.fullFrame()[j].y) < .004)) continue;
-        best = clipped; bestArea = area;
+        const coverage = ScanCore.area(clipped), solidity = Math.min(area, coverage) / Math.max(area, coverage);
+        const touching = clipped.some(p => p.x < .008 || p.y < .008 || p.x > .992 || p.y > .992);
+        const score = coverage * solidity * paperQuality(clipped) * (touching ? .8 : 1);
+        if (score > bestArea) { best = clipped; bestArea = score; }
       } finally { contour.delete(); hull.delete(); polygon.delete(); }
     }
     return best;
@@ -122,6 +125,74 @@ function preserveEdgeMarks(corners, boxes, width, height) {
   return expanded;
 }
 
+function fitOpenPaperEdges(cv, edges, width, height, paperQuality, gray) {
+  const segments = new cv.Mat(), groups = {top:[],right:[],bottom:[],left:[]};
+  try {
+    const side = Math.min(width, height);
+    cv.HoughLinesP(edges, segments, 1, Math.PI / 720, Math.max(25, Math.round(side * .04)), side * .18, side * .025);
+    for (let i = 0; i < segments.rows; i++) {
+      const [x,y,u,v] = segments.data32S.subarray(i * 4, i * 4 + 4), dx = u - x, dy = v - y;
+      const mx = (x + u) / 2, my = (y + v) / 2;
+      let name;
+      if (Math.abs(dy) < Math.abs(dx) * .25) name = my < height * .4 ? 'top' : my > height * .6 ? 'bottom' : null;
+      else if (Math.abs(dx) < Math.abs(dy) * .25) name = mx < width * .4 ? 'left' : mx > width * .6 ? 'right' : null;
+      if (name) {
+        const flip = name === 'top' ? dx < 0 : name === 'right' ? dy < 0 : name === 'bottom' ? dx > 0 : dy > 0;
+        const a = {x:(flip?u:x)/(width-1),y:(flip?v:y)/(height-1)}, b = {x:(flip?x:u)/(width-1),y:(flip?y:v)/(height-1)};
+        // Repeated aligned characters also form long Hough lines. A paper edge
+        // must separate the lighter sheet from its surroundings along the line.
+        if (paperEdgeContrast(gray,a,b) > 18) groups[name].push({x,y,dx,dy,length:Math.hypot(dx,dy)});
+      }
+    }
+    for (const name of Object.keys(groups)) {
+      const selected = [];
+      for (const line of groups[name].sort((a,b)=>b.length-a.length)) {
+        if (selected.some(other => Math.abs(other.dx * (line.y - other.y) - other.dy * (line.x - other.x)) / other.length < side * .015)) continue;
+        selected.push(line); if (selected.length === 4) break;
+      }
+      if (!selected.length) return null;
+      groups[name] = selected;
+    }
+    const intersect = (a,b) => {
+      const determinant = a.dx * b.dy - a.dy * b.dx;
+      if (Math.abs(determinant) < 1) return null;
+      const t = ((b.x - a.x) * b.dy - (b.y - a.y) * b.dx) / determinant;
+      return {x:(a.x+t*a.dx)/(width-1),y:(a.y+t*a.dy)/(height-1)};
+    };
+    let best = null, bestScore = 0;
+    for (const top of groups.top) for (const right of groups.right) for (const bottom of groups.bottom) for (const left of groups.left) {
+      const points = [intersect(top,left),intersect(top,right),intersect(bottom,right),intersect(bottom,left)];
+      if (points.some(p=>!p || p.x < -.015 || p.x > 1.015 || p.y < -.015 || p.y > 1.015)) continue;
+      const corners = points.map(p=>({x:Math.max(0,Math.min(1,p.x)),y:Math.max(0,Math.min(1,p.y))}));
+      if (!ScanCore.validQuad(corners)) continue;
+      const area = ScanCore.area(corners); if (area < .2 || area > .97) continue;
+      if (physicalPaperEdges(gray, corners) < 3) continue;
+      const touching = corners.some(p=>p.x < .008 || p.y < .008 || p.x > .992 || p.y > .992);
+      const score = area * paperQuality(corners) * (touching ? .8 : 1);
+      if (score > bestScore) { best = corners; bestScore = score; }
+    }
+    return best ? { corners: best, score: bestScore } : null;
+  } finally { segments.delete(); }
+}
+
+function paperEdgeContrast(gray, a, b) {
+  const width = gray.cols, height = gray.rows, offset = Math.max(4, Math.min(width,height) * .012);
+    const dx = (b.x-a.x)*(width-1), dy = (b.y-a.y)*(height-1), length = Math.hypot(dx,dy), differences = [];
+    for (let j = 2; j <= 18; j++) {
+      const x = (a.x+(b.x-a.x)*j/20)*(width-1), y = (a.y+(b.y-a.y)*j/20)*(height-1);
+      const ix = Math.round(x-dy/length*offset), iy = Math.round(y+dx/length*offset);
+      const ox = Math.round(x+dy/length*offset), oy = Math.round(y-dx/length*offset);
+      if ([ix,ox].some(v=>v<0||v>=width)||[iy,oy].some(v=>v<0||v>=height)) continue;
+      differences.push(gray.data[iy*width+ix]-gray.data[oy*width+ox]);
+    }
+    differences.sort((a,b)=>a-b);
+    return differences.length >= 8 ? differences[Math.floor(differences.length/2)] : 0;
+}
+
+function physicalPaperEdges(gray, corners) {
+  return corners.filter((a,i)=>paperEdgeContrast(gray,a,corners[(i+1)%4])>18).length;
+}
+
 function detect(cv, image) {
   const mats = [];
   const mat = () => { const m = new cv.Mat(); mats.push(m); return m; };
@@ -135,6 +206,23 @@ function detect(cv, image) {
     cv.morphologyEx(edges, closed, cv.MORPH_CLOSE, kernel);
     cv.threshold(blur, threshold, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU);
     let best = null, bestScore = 0;
+    const qualityCache = new Map();
+    const paperQuality = points => {
+      const key = points.map(p => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(';');
+      if (qualityCache.has(key)) return qualityCache.get(key);
+      const samples = [], tones = [], step = Math.max(1, Math.ceil(Math.max(image.width, image.height) / 70));
+      for (let y = 0; y < image.height; y += step) for (let x = 0; x < image.width; x += step) {
+        if (!includesPoint(points, { x: x / (image.width - 1), y: y / (image.height - 1) })) continue;
+        const p = y * image.width + x, offset = p * 4;
+        const tone = gray.data[p], chroma = Math.max(src.data[offset], src.data[offset + 1], src.data[offset + 2]) - Math.min(src.data[offset], src.data[offset + 1], src.data[offset + 2]);
+        samples.push({ tone, chroma }); tones.push(tone);
+      }
+      tones.sort((a, b) => a - b); const paperTone = tones[Math.floor(tones.length * .85)] || 255;
+      const support = samples.filter(sample => sample.tone > paperTone * .78 && sample.chroma < Math.max(38, paperTone * .18)).length / Math.max(1, samples.length);
+      // Size alone favors an enclosing book/table outline. Prefer a coherent
+      // paper surface while retaining a nonzero score for shaded/dark sheets.
+      const quality = .1 + .9 * support ** 3; qualityCache.set(key, quality); return quality;
+    };
     // Edges catch dark paper too; Otsu catches clean light sheets with soft edges.
     for (const mask of [closed, threshold]) {
       const contours = new cv.MatVector(), hierarchy = new cv.Mat();
@@ -161,7 +249,9 @@ function detect(cv, image) {
               const lengths = points.map((p, j) => Math.hypot((p.x - points[(j + 1) % 4].x) * image.width, (p.y - points[(j + 1) % 4].y) * image.height));
               if (Math.min(...lengths) / Math.max(...lengths) < 0.15) continue;
               const solidity = Math.min(contourArea, coverage) / Math.max(contourArea, coverage);
-              const score = coverage * solidity * (touching ? 0.8 : 1);
+              const baseScore = coverage * solidity * (touching ? 0.8 : 1);
+              if (baseScore <= bestScore) continue;
+              const score = baseScore * paperQuality(points);
               if (score > bestScore) { best = points; bestScore = score; }
             }
           } finally { contour.delete(); approx.delete(); }
@@ -171,10 +261,19 @@ function detect(cv, image) {
     // A folded corner makes a five-sided silhouette. Recover the missing corner
     // by intersecting the long paper edges instead of treating the fold as a
     // perspective corner, or giving up and keeping the surrounding table.
-    const fitted = fitPaperEdges(cv, threshold, image.width, image.height);
-    if (fitted) best = fitted;
+    let usedFitted = false;
+    const closedBoundary = best && physicalPaperEdges(gray, best) === 4;
+    for (const mask of closedBoundary ? [] : [threshold, closed]) {
+      const fitted = fitPaperEdges(cv, mask, image.width, image.height, paperQuality);
+      if (!fitted) continue;
+      const touching = fitted.some(p => p.x < .008 || p.y < .008 || p.x > .992 || p.y > .992);
+      const score = ScanCore.area(fitted) * (touching ? .8 : 1) * paperQuality(fitted);
+      if (score >= bestScore * .95) { best = fitted; bestScore = score; usedFitted = true; }
+    }
+    const openEdges = closedBoundary ? null : fitOpenPaperEdges(cv, edges, image.width, image.height, paperQuality, gray);
+    if (openEdges && openEdges.score > bestScore * 1.05) { best = openEdges.corners; usedFitted = true; }
     let protectedText = false, boundaryLimited = false;
-    if (best && !fitted) {
+    if (best && !usedFitted) {
       const frameContacts = best.filter(p => p.x < .012 || p.x > .988 || p.y < .012 || p.y > .988).length;
       const insetCorner = best.some(p => ((p.y < .012 || p.y > .988) && Math.min(p.x, 1 - p.x) > .035)
         || ((p.x < .012 || p.x > .988) && Math.min(p.y, 1 - p.y) > .035));
@@ -182,31 +281,44 @@ function detect(cv, image) {
       if (frameContacts >= 3 && ScanCore.area(best) > .8 && insetCorner) { best = null; boundaryLimited = true; }
     }
     if (best) {
-      best = ScanCore.expandQuad(best, fitted ? .003 : .008);
+      best = ScanCore.expandQuad(best, usedFitted ? .003 : .008);
+      const physicalBoundary = physicalPaperEdges(gray, best) >= 2;
       const evidence = textMask(cv, gray);
       try {
-        const tones = [], samples = gray.data, stride = Math.max(1, Math.ceil(Math.max(image.width, image.height) / 120));
+        const tones = [], paperPixels = [], samples = gray.data, stride = Math.max(1, Math.ceil(Math.max(image.width, image.height) / 120));
         for (let y = 0; y < image.height; y += stride) for (let x = 0; x < image.width; x += stride) {
-          if (includesPoint(best, { x: x / image.width, y: y / image.height })) tones.push(samples[y * image.width + x]);
+          if (includesPoint(best, { x: x / image.width, y: y / image.height })) { tones.push(samples[y * image.width + x]); paperPixels.push(y * image.width + x); }
         }
         tones.sort((a, b) => a - b); const paperTone = tones[Math.floor(tones.length * .85)] || 255;
+        const bright = paperPixels.filter(p => samples[p] >= paperTone * .85);
+        const blueBias = bright.reduce((sum,p) => sum + (src.data[p*4+2] - src.data[p*4]) / Math.max(35,samples[p]), 0) / Math.max(1,bright.length);
+        const greenBias = bright.reduce((sum,p) => sum + (src.data[p*4+1] - src.data[p*4]) / Math.max(35,samples[p]), 0) / Math.max(1,bright.length);
         const outside = [];
         for (const box of evidence.boxes) {
           const points = [{ x: box.x, y: box.y }, { x: box.x + box.width, y: box.y },
             { x: box.x + box.width, y: box.y + box.height }, { x: box.x, y: box.y + box.height }];
           if (points.some(point => !includesPoint(best, { x: point.x / image.width, y: point.y / image.height }))) {
+            // Print on a book/table is external to a sheet with visible paper
+            // edges. Keep the text guard for ink crossing the proposed border.
             const center = { x: (box.x + box.width / 2) / image.width, y: (box.y + box.height / 2) / image.height };
             const distance = Math.min(...best.map((a, i) => {
               const b = best[(i + 1) % 4], dx = b.x - a.x, dy = b.y - a.y;
               const t = Math.max(0, Math.min(1, ((center.x - a.x) * dx + (center.y - a.y) * dy) / (dx * dx + dy * dy)));
               return Math.hypot(center.x - a.x - t * dx, center.y - a.y - t * dy);
             }));
-            const neighborhood = [], exterior = [], pad = Math.max(5, box.height);
+            if (physicalBoundary && distance > .015 && !points.some(point => includesPoint(best, {x:point.x/image.width,y:point.y/image.height}))) continue;
+            const neighborhood = [], exterior = [], pad = Math.max(5, box.height); let coloredExterior = 0;
             for (let y = Math.max(0, box.y - pad); y < Math.min(image.height, box.y + box.height + pad); y += 3)
               for (let x = Math.max(0, box.x - pad); x < Math.min(image.width, box.x + box.width + pad); x += 3) {
                 neighborhood.push(samples[y * image.width + x]);
                 if ((x < box.x || x >= box.x + box.width || y < box.y || y >= box.y + box.height)
-                  && !includesPoint(best, { x: x / image.width, y: y / image.height })) exterior.push(samples[y * image.width + x]);
+                  && !includesPoint(best, { x: x / image.width, y: y / image.height })) {
+                  const p = y * image.width + x, offset = p * 4;
+                  exterior.push(samples[p]);
+                  const blue = (src.data[offset+2] - src.data[offset]) / Math.max(35,samples[p]);
+                  const green = (src.data[offset+1] - src.data[offset]) / Math.max(35,samples[p]);
+                  if (Math.abs(blue - blueBias) > .13 || Math.abs(green - greenBias) > .13) coloredExterior++;
+                }
               }
             neighborhood.sort((a, b) => a - b);
             const surroundingTone = neighborhood[Math.floor(neighborhood.length * .9)] || 0;
@@ -216,6 +328,7 @@ function detect(cv, image) {
             // the conservative text guard for bright paper and near-edge glyphs.
             if (distance > .025 && surroundingTone < paperTone * .85) continue;
             if (exterior.length >= 8 && exteriorTone < paperTone * .75) continue;
+            if (exterior.length >= 8 && coloredExterior / exterior.length > .6) continue;
             outside.push(box);
           }
         }

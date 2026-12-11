@@ -189,3 +189,21 @@ test('a small mark crossing the detected edge expands that edge without abandoni
   expect(result.detection.corners[3].y).toBe(1);expect(result.detection.corners[3].x).toBeLessThan(.017);
   expect(result.width).toBeLessThan(980);expect(result.magenta).toBeGreaterThan(150);
 });
+
+test('a sheet overlapping a printed book and another white page wins over the enclosing background',async({page})=>{
+  await page.goto('/');
+  const result=await page.evaluate(async()=>{
+    const c=document.createElement('canvas');c.width=800;c.height=1100;const ctx=c.getContext('2d');
+    ctx.fillStyle='#45423d';ctx.fillRect(0,0,800,1100);
+    ctx.fillStyle='#e8e5dc';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(330,0);ctx.lineTo(90,700);ctx.lineTo(0,800);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#5553a5';ctx.beginPath();ctx.moveTo(250,50);ctx.lineTo(780,120);ctx.lineTo(750,710);ctx.lineTo(50,600);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#fff';ctx.font='bold 36px serif';ctx.fillText('STUDENT HANDBOOK',270,170);
+    ctx.fillStyle='#eee9df';ctx.beginPath();ctx.moveTo(160,200);ctx.lineTo(630,198);ctx.lineTo(650,930);ctx.lineTo(145,920);ctx.closePath();ctx.fill();
+    ctx.fillStyle='#222';ctx.font='18px sans-serif';for(let i=0;i<22;i++)ctx.fillText('Preserve the document, exclude the book.',185,260+i*26);
+    ctx.fillText('Keep the complete footer.',180,875);
+    const w=new Worker('scanner-worker.js');try{return await new Promise((resolve,reject)=>{w.onmessage=({data})=>data.error?reject(new Error(data.error)):resolve(data.result);w.onerror=reject;w.postMessage({id:1,type:'detect',image:ctx.getImageData(0,0,800,1100)});});}finally{w.terminate();}
+  });
+  expect(result.detected).toBe(true);
+  const expected=[{x:.2,y:200/1100},{x:630/800,y:198/1100},{x:650/800,y:930/1100},{x:145/800,y:920/1100}];
+  result.corners.forEach((p,i)=>{expect(Math.abs(p.x-expected[i].x),JSON.stringify(result)).toBeLessThan(.045);expect(Math.abs(p.y-expected[i].y),JSON.stringify(result)).toBeLessThan(.045);});
+});

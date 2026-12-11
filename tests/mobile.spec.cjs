@@ -16,7 +16,7 @@ test('phone capture reviews an unprocessed crop, estimates A4, exposes settings 
       }
     };
   });
-  await page.goto('/');await page.locator('#btn-camera').click();await expect(page.locator('#camera-capture')).toBeEnabled();
+  await page.goto('/');await page.locator('#btn-camera').click();await page.locator('#camera-browser').click();await expect(page.locator('#camera-capture')).toBeEnabled();
   await expect(page.locator('#camera-light')).toBeDisabled();await expect(page.locator('#camera-native')).toBeVisible();
   expect(await page.locator('#camera-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   const shutter=await page.locator('#camera-capture').boundingBox();expect(shutter.height).toBeGreaterThanOrEqual(56);

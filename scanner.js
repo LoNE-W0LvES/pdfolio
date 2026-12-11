@@ -83,7 +83,7 @@
   const cameraIcon = path => `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
   const flashIcon = '<path d="m13 2-9 12h7l-1 8 10-13h-7l1-7Z"/>';
   camera.innerHTML = `<header class="camera-header"><button class="camera-icon" id="camera-close" aria-label="Close camera">${cameraIcon('<path d="m6 6 12 12M18 6 6 18"/>')}</button><div><h2 id="camera-title">Scan document</h2><span id="camera-subtitle">One page at a time</span></div><button class="camera-icon" id="camera-light" aria-label="Flash unavailable" disabled>${cameraIcon(flashIcon)}<span id="camera-light-badge" aria-hidden="true"></span></button></header>
-    <div class="camera-view"><video id="camera-video" autoplay muted playsinline aria-label="Live camera preview"></video><div class="camera-frame" id="camera-guide" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="camera-view"><section id="camera-launch" class="camera-launch" hidden><div class="camera-launch-icon">${cameraIcon('<path d="M3 7h5l2-3h4l2 3h5v14H3Z"/><circle cx="12" cy="13" r="4"/>')}</div><h3 id="camera-launch-title">Choose how to capture</h3><p id="camera-launch-description">Use your camera app or take a photo with a webcam.</p><button class="camera-primary" id="camera-open-native">Camera app / photo</button><button class="camera-secondary" id="camera-browser">Use browser camera</button><button class="camera-launch-link" id="camera-launch-photos">Choose a photo</button><button class="camera-launch-link" id="camera-launch-batch" hidden>Review captured pages</button></section><video id="camera-video" autoplay muted playsinline aria-label="Live camera preview"></video><div class="camera-frame" id="camera-guide" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
       <div class="camera-review" id="camera-review" hidden><div class="camera-still" id="camera-still"><canvas id="camera-photo" aria-label="Captured photo before cleanup"></canvas><svg id="camera-edges" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path id="camera-shade" fill-rule="evenodd"/><polygon id="camera-outline"/></svg></div><span id="camera-review-note">Finding document edges…</span></div>
       <div class="camera-device-bar" id="camera-device-bar"><button id="camera-device" class="camera-pill" aria-haspopup="true" aria-expanded="false" hidden><span id="camera-device-name">Camera</span>${cameraIcon('<path d="m8 10 4 4 4-4"/>')}</button></div>
       <section id="camera-picker" class="camera-picker" aria-label="Choose camera" hidden><div class="camera-picker-heading"><span>Choose camera</span><button class="camera-icon" id="camera-picker-close" aria-label="Close camera choices">${cameraIcon('<path d="m7 7 10 10M17 7 7 17"/>')}</button></div><div id="camera-devices"></div></section>
@@ -96,19 +96,26 @@
   const cam = name => document.getElementById('camera-' + name);
   let cameraStream, cameraRun = 0, cameraFocus, cameraCapturing = false, photoCapture, photoFlash = false, torchAvailable = false, torchOn = false;
   let cameraDevices = [], selectedCamera = '', selectedFacing = '', lightMode = 'off', lightPreference = 'off', lightModes = ['off'];
-  let captureBatch = [], cameraDraft = null, reviewRun = 0, captureJob = 0, lightChanging = false;
+  let captureBatch = [], cameraDraft = null, reviewRun = 0, captureJob = 0, lightChanging = false, captureSource = 'native', nativePending = false;
+  const isPhoneCamera = () => navigator.userAgentData?.mobile === true || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const cameraStatus = (message, error = false) => { cam('status').textContent = message; cam('status').dataset.error = String(error); };
-  function setCameraView(review) {
-    camera.dataset.view = review ? 'review' : 'live';
-    for (const id of ['review', 'review-actions']) cam(id).hidden = !review;
-    for (const id of ['video', 'guide', 'live-controls', 'device-bar']) cam(id).hidden = review;
-    cam('subtitle').textContent = review ? 'Check your capture' : 'One page at a time';
-    if (!review) cam('more').disabled = cam('next').disabled = true;
+  function setCameraView(view) {
+    const mode = view === true ? 'review' : view === false ? 'live' : view;
+    camera.dataset.view = mode;
+    for (const id of ['review', 'review-actions']) cam(id).hidden = mode !== 'review';
+    for (const id of ['video', 'guide', 'live-controls', 'device-bar']) cam(id).hidden = mode !== 'live';
+    cam('launch').hidden = mode !== 'launch';
+    cam('subtitle').textContent = mode === 'review' ? 'Check your capture' : mode === 'launch' ? 'Camera app or browser' : 'Browser camera';
+    if (mode !== 'review') cam('more').disabled = cam('next').disabled = true;
     cam('picker').hidden = true; cam('device').setAttribute('aria-expanded', 'false');
   }
   function updateCaptureBatch() {
     cam('batch-count').textContent = captureBatch.length;
     cam('batch-count').hidden = !captureBatch.length;
+    cam('launch-batch').hidden = !captureBatch.length;
+    cam('launch-batch').textContent = `Review ${captureBatch.length} captured ${captureBatch.length === 1 ? 'page' : 'pages'}`;
+    cam('open-native').disabled = captureBatch.length >= 30;
     cam('batch').disabled = !captureBatch.length || cameraCapturing;
     cam('batch').setAttribute('aria-label', `Review ${captureBatch.length} captured ${captureBatch.length === 1 ? 'page' : 'pages'}`);
     const last = captureBatch.at(-1);
@@ -144,11 +151,12 @@
   function deviceFacing(device) { return /front|user|facetime/i.test(device?.label || '') ? 'user' : /back|rear|environment/i.test(device?.label || '') ? 'environment' : ''; }
   function renderCameraDevices() {
     cam('devices').replaceChildren();
-    cameraDevices.forEach((device, index) => {
-      const facing = deviceFacing(device) || (device.deviceId === selectedCamera ? selectedFacing : '');
+    const choices = cameraDevices.map(device => ({ device, facing: (device.deviceId === selectedCamera ? selectedFacing : '') || deviceFacing(device) }));
+    choices.forEach((choice, index) => {
+      const { device, facing } = choice;
       const name = facing === 'user' ? 'Front camera' : facing === 'environment' ? 'Back camera' : `Camera ${index + 1}`;
-      const siblings = cameraDevices.filter(other => deviceFacing(other) === facing);
-      const label = siblings.length > 1 ? `${name} ${siblings.indexOf(device) + 1}` : name;
+      const siblings = choices.filter(other => other.facing === facing);
+      const label = siblings.length > 1 ? `${name} ${siblings.indexOf(choice) + 1}` : name;
       const button = document.createElement('button'); button.type = 'button'; button.textContent = label;
       button.setAttribute('aria-pressed', String(device.deviceId === selectedCamera));
       button.onclick = () => { cam('picker').hidden = true; cam('device').setAttribute('aria-expanded', 'false'); startCamera(device.deviceId); };
@@ -160,7 +168,10 @@
     cam('switch').setAttribute('aria-label', selectedFacing === 'user' ? 'Switch to back camera' : selectedFacing === 'environment' ? 'Switch to front camera' : 'Switch camera');
   }
   async function startCamera(deviceId) {
+    captureSource = 'browser'; nativePending = false;
     stopCamera(); const run = cameraRun;
+    cam('devices').querySelectorAll('button').forEach(button => button.disabled = true);
+    cam('device-name').textContent = 'Connecting…';
     setCameraView(false); updateCaptureBatch();
     cam('retry').hidden = false; cam('retry').disabled = true; cameraStatus('Starting camera…');
     try {
@@ -228,21 +239,48 @@
       cameraStatus(messages[error.name] || error.message, true);
     } finally { if (camera.open && (run === cameraRun || !cameraStream)) { cam('retry').disabled = false; cam('retry').hidden = !!cameraStream; } }
   }
-  function openCamera() {
+  function openCamera(options = {}) {
     if (camera.open) return;
     cameraFocus = document.activeElement; camera.showModal(); cameraCapturing = false; ++captureJob;
-    cam('native').hidden = !window.matchMedia('(pointer: coarse)').matches && !navigator.maxTouchPoints;
+    cam('native').hidden = false; cam('native').textContent = isPhoneCamera() ? 'Phone camera' : 'Camera app / photo';
     updateCaptureBatch();
     if (cameraDraft) reviewCapture(cameraDraft.file);
-    else startCamera(selectedCamera);
+    else if (options.resume && captureSource === 'browser') startCamera(selectedCamera);
+    else if (isPhoneCamera()) requestNativeCapture();
+    else showCaptureChoices();
   }
+  function showCaptureChoices(message = '') {
+    stopCamera(); setCameraView('launch'); updateCaptureBatch();
+    const phone = isPhoneCamera();
+    cam('launch-title').textContent = phone ? 'Use your phone camera' : 'Choose how to capture';
+    cam('launch-description').textContent = phone ? 'Use your usual flash, lenses, and camera controls. Your photo returns here for crop review.' : 'Use a webcam here, or choose a photo from your camera app.';
+    cam('open-native').textContent = phone ? 'Open phone camera' : 'Camera app / photo';
+    cameraStatus(message || (captureBatch.length >= 30 ? '30 pages captured. Review the stack to proceed.' : 'Your captured pages stay in this session.'));
+  }
+  function requestNativeCapture() {
+    if (nativePending || !camera.open) return;
+    captureSource = 'native'; showCaptureChoices();
+    if (captureBatch.length >= 30) return;
+    if (isPhoneCamera() && !('capture' in cam('native-file'))) { startCamera(selectedCamera); return; }
+    nativePending = true;
+    cameraStatus(isPhoneCamera() ? 'Take a photo in your phone camera, then return here.' : 'Choose a photo from your camera app.');
+    try { cam('native-file').value = ''; cam('native-file').click(); }
+    catch (_) { nativePending = false; startCamera(selectedCamera); }
+  }
+  function resumeCapture() {
+    if (captureSource === 'browser') startCamera(selectedCamera);
+    else requestNativeCapture();
+  }
+  cam('open-native').onclick = requestNativeCapture;
+  cam('browser').onclick = () => startCamera(selectedCamera);
+  cam('launch-photos').onclick = () => { nativePending = false; cam('photo-file').click(); };
   camera.addEventListener('keydown', event => event.stopPropagation());
   camera.addEventListener('cancel', event => {
     if (!cam('picker').hidden) { event.preventDefault(); cam('picker').hidden = true; cam('device').setAttribute('aria-expanded', 'false'); cam('device').focus(); }
     else stopCamera();
   });
-  camera.addEventListener('close', () => { ++reviewRun; stopCamera(); if (!dialog.open) cameraFocus?.focus(); });
-  cam('close').onclick = () => { ++reviewRun; stopCamera(); camera.close(); };
+  camera.addEventListener('close', () => { ++reviewRun; nativePending = false; stopCamera(); if (!dialog.open) cameraFocus?.focus(); });
+  cam('close').onclick = () => { ++reviewRun; nativePending = false; stopCamera(); camera.close(); };
   cam('retry').onclick = () => startCamera(selectedCamera);
   cam('device').onclick = () => { cam('picker').hidden = !cam('picker').hidden; cam('device').setAttribute('aria-expanded', String(!cam('picker').hidden)); };
   cam('picker-close').onclick = () => { cam('picker').hidden = true; cam('device').setAttribute('aria-expanded', 'false'); cam('device').focus(); };
@@ -263,18 +301,20 @@
     } catch (_) { if (run === cameraRun && camera.open) cameraStatus('Could not change the light. Try Camera app for flash controls.', true); }
     finally { if (run === cameraRun && camera.open) { lightChanging = false; cam('light').disabled = false; cam('capture').disabled = !cam('video').videoWidth || captureBatch.length >= 30; } }
   };
-  cam('native').onclick = () => {
-    stopCamera(); cam('retry').hidden = false; cam('retry').disabled = false;
-    cameraStatus('Take a photo using your camera app, then review it here.');
-    cam('native-file').click();
-  };
+  cam('native').onclick = requestNativeCapture;
   cam('native-file').onchange = async event => {
-    const file = event.target.files?.[0]; event.target.value = ''; if (!file) return;
+    const file = event.target.files?.[0]; event.target.value = ''; nativePending = false; if (!file || !camera.open) return;
     await reviewCapture(file);
   };
   cam('file').onclick = () => { stopCamera(); cam('photo-file').click(); };
   cam('photo-file').onchange = cam('native-file').onchange;
-  for (const id of ['native-file', 'photo-file']) cam(id).addEventListener('cancel', () => { if (camera.open) startCamera(selectedCamera); });
+  for (const id of ['native-file', 'photo-file']) cam(id).addEventListener('cancel', () => {
+    nativePending = false;
+    if (!camera.open) return;
+    if (id === 'photo-file' && captureSource === 'browser') startCamera(selectedCamera);
+    else showCaptureChoices('No photo taken. Open your camera again, choose a photo, or use the browser camera.');
+  });
+  window.addEventListener('focus', () => { if (camera.open && camera.dataset.view === 'launch') nativePending = false; });
   window.addEventListener('pagehide', stopCamera);
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && camera.open && camera.dataset.view === 'live' && !cameraCapturing) { stopCamera(); cam('retry').hidden = false; cam('retry').disabled = false; cameraStatus('Camera paused. Tap Retry camera to resume.'); }
@@ -308,8 +348,8 @@
     captureBatch.push({ id: 'capture_' + crypto.randomUUID(), rotation: 0, scan: cameraDraft.scan });
     cameraDraft = null; ++reviewRun; cam('photo').width = cam('photo').height = 1; updateCaptureBatch(); return true;
   }
-  cam('discard').onclick = () => { ++reviewRun; cameraDraft = null; cam('photo').width = cam('photo').height = 1; startCamera(selectedCamera); };
-  cam('more').onclick = () => { if (keepCameraDraft()) startCamera(selectedCamera); };
+  cam('discard').onclick = () => { ++reviewRun; cameraDraft = null; cam('photo').width = cam('photo').height = 1; resumeCapture(); };
+  cam('more').onclick = () => { if (keepCameraDraft()) resumeCapture(); };
   async function proceedCaptures() {
     if (cameraDraft && !keepCameraDraft()) return;
     if (!captureBatch.length) return;
@@ -318,6 +358,7 @@
   }
   cam('next').onclick = proceedCaptures;
   cam('batch').onclick = proceedCaptures;
+  cam('launch-batch').onclick = proceedCaptures;
   function failWorker(message) {
     worker?.terminate(); worker = null;
     for (const job of pending.values()) { clearTimeout(job.timer); job.reject(new Error(message)); }
@@ -461,7 +502,7 @@
       cam('more').disabled = cam('next').disabled = false;
       cameraStatus(detection.detected ? 'Keep this page, capture another, or proceed to crop and cleanup.' : 'The page edges need a manual check. You can adjust them after Proceed.');
     } catch (error) {
-      if (run === reviewRun && camera.open) { cameraDraft = null; await startCamera(selectedCamera); cameraStatus(error.message, true); }
+      if (run === reviewRun && camera.open) { cameraDraft = null; showCaptureChoices(error.message); }
     } finally { if (canvas) canvas.width = canvas.height = 1; }
   }
   function fitCameraReview() {
@@ -486,7 +527,7 @@
   $('retake').onclick = () => {
     captureBatch = session.items.map(item => ({ id: item.id, rotation: 0,
       scan: { ...item, corners: item.corners.map(p => ({ ...p })), settings: { ...item.settings }, pageOptions: { ...item.pageOptions } } }));
-    updateCaptureBatch(); dialog.close(); setTimeout(openCamera, 0);
+    updateCaptureBatch(); dialog.close(); openCamera({ resume: true });
   };
   function renderList() {
     $('list').replaceChildren();
