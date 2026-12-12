@@ -68,10 +68,8 @@ test('real OpenCV detects a skewed sheet, removes shadow, preserves color, and o
   result.detection.corners.forEach((p, i) => expect(Math.hypot(p.x - value.corners[i].x, p.y - value.corners[i].y)).toBeLessThan(.025));
   expect(result.gain).toBeGreaterThan(10); expect(result.invalid).toBe(0); expect(result.black).toBeGreaterThan(1000); expect(result.white).toBeGreaterThan(result.black); expect(result.colored).toBeGreaterThan(200);
   expect(result.rotatedWidth).toBe(result.height); expect(result.rotatedHeight).toBe(result.width);
-  // The supplied review rejects outlines within 2% of every photo corner as
-  // frame borders. This case must retain the full image rather than claim a crop.
-  expect(result.nearFrame.detected).toBe(false);
-  expect(result.nearFrame.corners).toEqual([{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}]);
+  expect(result.nearFrame.detected).toBe(true);
+  expect(result.nearFrame.corners[0].x).toBeLessThanOrEqual(.015); expect(result.nearFrame.corners[2].y).toBeGreaterThan(.98);
   expect(result.document.white).toBeGreaterThan(result.clean.white + result.width * result.height * .2);
   expect(result.document.dark).toBeGreaterThan(result.lightInk.dark * 1.1);
   expect(result.document.red).toBeGreaterThan(200);

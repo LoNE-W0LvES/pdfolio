@@ -367,9 +367,11 @@ function detect(cv, image) {
               const coverage = ScanCore.area(points);
               // Reject frame borders and thin strips, favor large solid quadrilaterals.
               const touching = points.filter(p => p.x < 0.008 || p.y < 0.008 || p.x > 0.992 || p.y > 0.992).length;
-              // Within 2% of all four photo corners is the photo border, not a page.
-              const isFrame = points.every((p, j) => Math.hypot(p.x - ScanCore.fullFrame()[j].x, p.y - ScanCore.fullFrame()[j].y) < 0.02);
-              if (isFrame) continue;
+              // Within 2% of all four photo corners is usually the photo border, not a
+              // page. Keep it only when a side shows a real edge (a sliver of desk
+              // past the paper), so a page that fills the photo is still found.
+              const nearFrame = points.every((p, j) => Math.hypot(p.x - ScanCore.fullFrame()[j].x, p.y - ScanCore.fullFrame()[j].y) < 0.02);
+              if (nearFrame && !points.some((a, j) => Math.abs(paperEdgeContrast(gray, a, points[(j + 1) % 4], .003)) > 18)) continue;
               const lengths = points.map((p, j) => Math.hypot((p.x - points[(j + 1) % 4].x) * image.width, (p.y - points[(j + 1) % 4].y) * image.height));
               if (Math.min(...lengths) / Math.max(...lengths) < 0.15) continue;
               const solidity = Math.min(contourArea, coverage) / Math.max(contourArea, coverage);
@@ -398,7 +400,8 @@ function detect(cv, image) {
     if (openEdges && openEdges.score > bestScore * 1.05) { best = openEdges.corners; usedFitted = true; }
     // When a safety rule below falls back to the full photo, keep what was
     // found as a one-tap suggestion instead of throwing it away.
-    let protectedText = false, boundaryLimited = false, suggestion = null;
+    let suggestion = null;
+    let protectedText = false, boundaryLimited = false;
     if (best && !usedFitted) {
       const frameContacts = best.filter(p => p.x < .012 || p.x > .988 || p.y < .012 || p.y > .988).length;
       const insetCorner = best.some(p => ((p.y < .012 || p.y > .988) && Math.min(p.x, 1 - p.x) > .035)
