@@ -25,7 +25,7 @@
           <div id="scan-photo" hidden><canvas id="scan-source" aria-label="Original photo"></canvas><svg id="scan-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"><path id="scan-shade" fill="rgba(0,0,0,.55)" fill-rule="evenodd"></path><polygon id="scan-polygon" fill="rgba(245,166,35,.06)" stroke="#f5a623" stroke-width="2" vector-effect="non-scaling-stroke"></polygon></svg>${['Top left', 'Top right', 'Bottom right', 'Bottom left'].map((label, i) => `<button class="scan-corner" data-corner="${i}" aria-label="${label} crop corner" title="${label}: drag or use arrow keys; Shift for larger steps">${i + 1}</button>`).join('')}<canvas id="scan-loupe" width="180" height="180" hidden></canvas></div>
           <canvas id="scan-page" hidden aria-label="Processed document on selected paper size"></canvas>
         </div>
-        <div class="scan-tools" id="scan-tools"><button class="btn" id="scan-detect">Detect edges</button><button class="btn" id="scan-full">Full image</button><button class="btn" id="scan-rotate">↻ Rotate</button><button class="btn" id="scan-before">Show original</button><button class="btn" id="scan-up" aria-label="Move scan earlier">↑</button><button class="btn" id="scan-down" aria-label="Move scan later">↓</button><button class="btn danger" id="scan-remove">Remove</button></div>
+        <div class="scan-tools" id="scan-tools"><button class="btn" id="scan-detect">Detect edges</button><button class="btn" id="scan-full">Full image</button><button class="btn" id="scan-suggested" hidden>Use detected crop</button><button class="btn" id="scan-rotate">↻ Rotate</button><button class="btn" id="scan-before">Show original</button><button class="btn" id="scan-up" aria-label="Move scan earlier">↑</button><button class="btn" id="scan-down" aria-label="Move scan later">↓</button><button class="btn danger" id="scan-remove">Remove</button></div>
         <p class="scan-help" id="scan-help">Drag the four corners to the paper edges. Arrow keys move a focused corner; Shift moves faster.</p>
       </section>
       <aside class="scan-settings" aria-label="Scan settings">
@@ -423,6 +423,9 @@
     $('up').disabled = busy || noItem || session.items.indexOf(current()) === 0;
     $('down').disabled = busy || noItem || session.items.indexOf(current()) === session.items.length - 1;
     for (const id of ['rotate', 'before']) $(id).disabled = busy || noItem || (session.capture && !session.cropConfirmed);
+    // Offer the crop the detector found but did not apply on its own.
+    const suggested = current()?.suggestion;
+    $('suggested').hidden = !suggested || !fullFrame; $('suggested').disabled = busy || noItem;
     $('counter').textContent = session.items.length ? `${session.items.indexOf(current()) + 1} / ${session.items.length} pages` : 'No pages';
   }
   function setPageOptions(options = defaultPageOptions()) {
@@ -553,7 +556,7 @@
       session.source = canvas;
       const source = $('source'); source.width = canvas.width; source.height = canvas.height; source.getContext('2d').drawImage(canvas, 0, 0);
       drawCorners(); showViews(); fitPhoto(); updatePaperInfo();
-      say(item.boundaryLimited ? 'Kept the full image to protect text near folded or incomplete page edges. Text alignment is automatic.' : item.protectedText ? 'Kept the full image because the detected crop could exclude text. Adjust corners if needed.' : item.detected ? 'Edges detected with room around the paper. Check all four corners.' : 'No clear document boundary found. Drag the corners to the paper edges, or keep the full image.');
+      say(item.boundaryLimited ? (item.suggestion ? 'Kept the full image because the page edges look folded or cut off by the photo. Tap Use detected crop to try the crop that was found.' : 'Kept the full image to protect text near folded or incomplete page edges. Text alignment is automatic.') : item.protectedText ? (item.suggestion ? 'Kept the full image because the detected crop might cut off text near the edge. Tap Use detected crop to try it, or adjust the corners.' : 'Kept the full image because the detected crop could exclude text. Adjust corners if needed.') : item.detected ? 'Edges detected with room around the paper. Check all four corners.' : 'No clear document boundary found. Drag the corners to the paper edges, or keep the full image.');
       schedulePreview();
     } catch (error) { say(error.message, true); }
   }
@@ -663,6 +666,12 @@
   };
   $('reset').onclick = () => { editTargets().forEach(item => item.settings = defaults()); readSettings(); schedulePreview(); };
   $('apply').onclick = () => { session.items.forEach(item => item.settings = { ...current().settings }); say('Finish applied to all scans. Each crop is preserved.'); schedulePreview(); };
+  $('suggested').onclick = () => {
+    const item = current(); if (!item?.suggestion) return;
+    item.corners = item.suggestion.map(point => ({ ...point })); item.autoCrop = true; item.detected = true;
+    item.protectedText = item.boundaryLimited = false; cropChanged(); drawCorners(); schedulePreview();
+    say('Using the detected crop. Check that no text near the edges is cut off.');
+  };
   $('full').onclick = () => { current().corners = core.fullFrame(); current().autoCrop = false; cropChanged(); drawCorners(); schedulePreview(); say('Using the whole image.'); };
   $('rotate').onclick = () => { current().rotation = (current().rotation + 90) % 360; session.view = 'result'; showViews(); schedulePreview(); };
   $('detect').onclick = async () => {

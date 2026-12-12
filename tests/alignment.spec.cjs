@@ -213,8 +213,10 @@ for(const recoverable of [true,false])test(`a printed rule cannot discard a head
   // Reproduce the bad candidate independently of contour extraction, then run
   // the real recovery and text validation on the image. No private photo fixture.
   await page.route('**/scanner-worker.js*',async route=>{
-    const response=await route.fetch(),body=(await response.text()).replace('let protectedText = false, boundaryLimited = false;',
-      `best=${JSON.stringify(seed)}; usedFitted=false; let protectedText = false, boundaryLimited = false;`);
+    const response=await route.fetch(),source=await response.text();
+    const anchor=/let protectedText\s*=\s*false\b[^;]*;/;
+    expect(source).toMatch(anchor);
+    const body=source.replace(anchor,match=>`best=${JSON.stringify(seed)}; usedFitted=false; ${match}`);
     await route.fulfill({response,body});
   });
   await page.goto('/');

@@ -96,7 +96,7 @@ function fitPaperEdges(cv, mask, width, height, paperQuality = () => 1) {
         const clipped = corners.map(p => ({ x: Math.max(0, Math.min(1, p.x)), y: Math.max(0, Math.min(1, p.y)) }));
         if (!ScanCore.validQuad(clipped) || ScanCore.area(clipped) < .2) continue;
         // Four frame edges give no information about where the sheet ends.
-        if (clipped.every((p, j) => Math.hypot(p.x - ScanCore.fullFrame()[j].x, p.y - ScanCore.fullFrame()[j].y) < .004)) continue;
+        if (clipped.every((p, j) => Math.hypot(p.x - ScanCore.fullFrame()[j].x, p.y - ScanCore.fullFrame()[j].y) < .02)) continue;
         const coverage = ScanCore.area(clipped), solidity = Math.min(area, coverage) / Math.max(area, coverage);
         const touching = clipped.some(p => p.x < .008 || p.y < .008 || p.x > .992 || p.y > .992);
         const score = coverage * solidity * paperQuality(clipped) * (touching ? .8 : 1);
@@ -196,7 +196,10 @@ function physicalPaperEdges(gray, corners) {
 }
 
 function sustainedPaperEdge(gray, a, b) {
-  return Math.min(...[.006,.014,.028].map(distance=>paperEdgeContrast(gray,a,b,distance)));
+  // Median, not minimum: a text line running parallel to the border can sit
+  // at one sampling distance and make a real paper edge look unsupported.
+  const contrasts = [.006,.01,.014,.02,.028].map(distance=>paperEdgeContrast(gray,a,b,distance)).sort((x,y)=>x-y);
+  return contrasts[2];
 }
 
 function recoverOuterPaper(gray, corners, boxes) {
@@ -232,6 +235,73 @@ function recoverOuterPaper(gray, corners, boxes) {
   return ScanCore.validQuad(clipped)&&corners.every(p=>includesPoint(clipped,p))?clipped:corners;
 }
 
+/* Extra candidate masks for detect(). Built on a ~500 px copy so blur, kernel
+   and threshold sizes mean the same for every photo size. Text is erased first
+   with a grayscale closing (dark print is narrower than the kernel), so the
+   page border becomes the strongest edge even when it is faint. Canny
+   thresholds come from the photo's own gradients, and colour (Lab a/b and
+   saturation) is used as well as brightness. Caller deletes the returned mats. */
+function paperMasks(cv, src) {
+  const masks = [], temp = [];
+  const tmp = m => { temp.push(m); return m; };
+  try {
+    const scale = Math.min(1, 500 / Math.max(src.cols, src.rows));
+    const size = new cv.Size(Math.max(2, Math.round(src.cols * scale)), Math.max(2, Math.round(src.rows * scale)));
+    const small = tmp(new cv.Mat()); cv.resize(src, small, size, 0, 0, cv.INTER_AREA);
+    const rgb = tmp(new cv.Mat()); cv.cvtColor(small, rgb, cv.COLOR_RGBA2RGB);
+    const gray = tmp(new cv.Mat()); cv.cvtColor(rgb, gray, cv.COLOR_RGB2GRAY);
+    const lab = tmp(new cv.Mat()); cv.cvtColor(rgb, lab, cv.COLOR_RGB2Lab);
+    const hsv = tmp(new cv.Mat()); cv.cvtColor(rgb, hsv, cv.COLOR_RGB2HSV);
+    const labChannels = tmp(new cv.MatVector()); cv.split(lab, labChannels);
+    const hsvChannels = tmp(new cv.MatVector()); cv.split(hsv, hsvChannels);
+    const textSize = Math.max(9, Math.round(Math.max(size.width, size.height) * .03) | 1);
+    const eraseText = tmp(cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(textSize, textSize)));
+    const k3 = tmp(cv.Mat.ones(3, 3, cv.CV_8U)), k7 = tmp(cv.Mat.ones(7, 7, cv.CV_8U));
+    const withoutText = channel => {
+      const out = tmp(new cv.Mat());
+      cv.morphologyEx(channel, out, cv.MORPH_CLOSE, eraseText);
+      cv.GaussianBlur(out, out, new cv.Size(5, 5), 0);
+      return out;
+    };
+    const finish = (mask, dilate) => {
+      if (dilate) cv.dilate(mask, mask, k3);
+      cv.morphologyEx(mask, mask, cv.MORPH_CLOSE, k7);
+      masks.push(mask);
+    };
+    const adaptiveCanny = channel => {
+      const dx = tmp(new cv.Mat()), dy = tmp(new cv.Mat()), edges = new cv.Mat();
+      cv.Sobel(channel, dx, cv.CV_16S, 1, 0); cv.Sobel(channel, dy, cv.CV_16S, 0, 1);
+      const histogram = new Uint32Array(2048), a = dx.data16S, b = dy.data16S;
+      for (let i = 0; i < a.length; i++) histogram[Math.min(2047, Math.abs(a[i]) + Math.abs(b[i]))]++;
+      // Strongest 3% of gradients; with print erased that is mostly the border.
+      let count = 0, high = 2047; const target = a.length * .97;
+      for (let i = 0; i < 2048; i++) { count += histogram[i]; if (count >= target) { high = i; break; } }
+      high = Math.max(24, Math.min(300, high));
+      cv.Canny(channel, edges, high * .4, high);
+      return edges;
+    };
+    const luminance = withoutText(gray);
+    finish(adaptiveCanny(luminance), true);
+    // Colour edges: a beige or wooden desk differs from white paper in a/b
+    // even when its brightness matches. Black print is neutral, so a/b carry
+    // the page border but almost no text.
+    const colourEdges = adaptiveCanny(luminance);
+    for (const index of [1, 2]) {
+      const channel = labChannels.get(index), blurred = tmp(new cv.Mat());
+      cv.GaussianBlur(channel, blurred, new cv.Size(5, 5), 0); channel.delete();
+      const edges = adaptiveCanny(blurred); cv.bitwise_or(colourEdges, edges, colourEdges); edges.delete();
+    }
+    finish(colourEdges, true);
+    // Region masks: brighter-than-surroundings and paper-like (bright, unsaturated).
+    const bright = new cv.Mat(); cv.threshold(luminance, bright, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU); finish(bright, false);
+    const value = hsvChannels.get(2), saturation = hsvChannels.get(1), paperness = tmp(new cv.Mat());
+    cv.subtract(value, saturation, paperness); value.delete(); saturation.delete();
+    const paper = new cv.Mat(); cv.threshold(withoutText(paperness), paper, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU); finish(paper, false);
+    return masks;
+  } catch (error) { masks.forEach(m => m.delete()); throw error; }
+  finally { temp.forEach(m => m.delete()); }
+}
+
 function detect(cv, image) {
   const mats = [];
   const mat = () => { const m = new cv.Mat(); mats.push(m); return m; };
@@ -263,27 +333,42 @@ function detect(cv, image) {
       const quality = .1 + .9 * support ** 3; qualityCache.set(key, quality); return quality;
     };
     // Edges catch dark paper too; Otsu catches clean light sheets with soft edges.
-    for (const mask of [closed, threshold]) {
+    // paperMasks() adds small-scale colour, adaptive-edge and paper-tone masks.
+    const extraMasks = paperMasks(cv, src); extraMasks.forEach(m => mats.push(m));
+    for (const mask of [closed, threshold, ...extraMasks]) {
+      const maskWidth = mask.cols, maskHeight = mask.rows;
       const contours = new cv.MatVector(), hierarchy = new cv.Mat();
       try {
         cv.findContours(mask, contours, hierarchy, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
         for (let i = 0; i < contours.size(); i++) {
-          const contour = contours.get(i), approx = new cv.Mat();
+          const contour = contours.get(i), approx = new cv.Mat(), hull = new cv.Mat();
           try {
-            const contourArea = Math.abs(cv.contourArea(contour)) / (image.width * image.height);
+            const contourArea = Math.abs(cv.contourArea(contour)) / (maskWidth * maskHeight);
             if (contourArea < 0.08) continue;
-            const perimeter = cv.arcLength(contour, true);
-            for (const epsilon of [0.005, 0.01, 0.015, 0.025, 0.04]) {
-              cv.approxPolyDP(contour, approx, epsilon * perimeter, true);
-              if (approx.rows !== 4 || !cv.isContourConvex(approx)) continue;
-              const points = ScanCore.orderCorners(Array.from({ length: 4 }, (_, j) => ({
-                x: approx.data32S[j * 2] / (image.width - 1), y: approx.data32S[j * 2 + 1] / (image.height - 1)
+            // Text touching the border dents the outline; the hull removes the dents.
+            cv.convexHull(contour, hull);
+            const perimeter = cv.arcLength(hull, true);
+            const shapes = [];
+            for (const epsilon of [0.005, 0.01, 0.015, 0.025, 0.04, 0.06]) {
+              cv.approxPolyDP(hull, approx, epsilon * perimeter, true);
+              if (approx.rows === 4 && cv.isContourConvex(approx)) shapes.push(Array.from({ length: 4 }, (_, j) => ({ x: approx.data32S[j * 2], y: approx.data32S[j * 2 + 1] })));
+            }
+            // A page with a bent or rounded corner never simplifies to exactly
+            // four points; its rotated bounding box is a good starting crop.
+            if (!shapes.length && Math.abs(cv.contourArea(hull)) > 0) {
+              const box = cv.minAreaRect(hull), corners = cv.RotatedRect.points(box);
+              if (Math.abs(cv.contourArea(hull)) / (box.size.width * box.size.height) > .9) shapes.push(corners);
+            }
+            for (const shape of shapes) {
+              const points = ScanCore.orderCorners(shape.map(p => ({
+                x: Math.max(0, Math.min(1, p.x / (maskWidth - 1))), y: Math.max(0, Math.min(1, p.y / (maskHeight - 1)))
               })));
               if (!ScanCore.validQuad(points)) continue;
               const coverage = ScanCore.area(points);
               // Reject frame borders and thin strips, favor large solid quadrilaterals.
               const touching = points.filter(p => p.x < 0.008 || p.y < 0.008 || p.x > 0.992 || p.y > 0.992).length;
-              const isFrame = points.every(p => (p.x < 0.005 || p.x > 0.995) && (p.y < 0.005 || p.y > 0.995));
+              // Within 2% of all four photo corners is the photo border, not a page.
+              const isFrame = points.every((p, j) => Math.hypot(p.x - ScanCore.fullFrame()[j].x, p.y - ScanCore.fullFrame()[j].y) < 0.02);
               if (isFrame) continue;
               const lengths = points.map((p, j) => Math.hypot((p.x - points[(j + 1) % 4].x) * image.width, (p.y - points[(j + 1) % 4].y) * image.height));
               if (Math.min(...lengths) / Math.max(...lengths) < 0.15) continue;
@@ -293,7 +378,7 @@ function detect(cv, image) {
               const score = baseScore * paperQuality(points);
               if (score > bestScore) { best = points; bestScore = score; }
             }
-          } finally { contour.delete(); approx.delete(); }
+          } finally { contour.delete(); approx.delete(); hull.delete(); }
         }
       } finally { contours.delete(); hierarchy.delete(); }
     }
@@ -311,13 +396,15 @@ function detect(cv, image) {
     }
     const openEdges = closedBoundary ? null : fitOpenPaperEdges(cv, edges, image.width, image.height, paperQuality, gray);
     if (openEdges && openEdges.score > bestScore * 1.05) { best = openEdges.corners; usedFitted = true; }
-    let protectedText = false, boundaryLimited = false;
+    // When a safety rule below falls back to the full photo, keep what was
+    // found as a one-tap suggestion instead of throwing it away.
+    let protectedText = false, boundaryLimited = false, suggestion = null;
     if (best && !usedFitted) {
       const frameContacts = best.filter(p => p.x < .012 || p.x > .988 || p.y < .012 || p.y > .988).length;
       const insetCorner = best.some(p => ((p.y < .012 || p.y > .988) && Math.min(p.x, 1 - p.x) > .035)
         || ((p.x < .012 || p.x > .988) && Math.min(p.y, 1 - p.y) > .035));
       // A fold or a page extending beyond the photo is not a reliable paper corner.
-      if (frameContacts >= 3 && ScanCore.area(best) > .8 && insetCorner) { best = null; boundaryLimited = true; }
+      if (frameContacts >= 3 && ScanCore.area(best) > .8 && insetCorner) { suggestion = best; best = null; boundaryLimited = true; }
     }
     if (best) {
       const evidence = textMask(cv, gray);
@@ -384,12 +471,13 @@ function detect(cv, image) {
         }
         // Favor keeping a note/header over a confident-looking inner rectangle.
         if (outside.length) {
+          const candidate = best;
           best = preserveEdgeMarks(best, outside, image.width, image.height);
-          if (!best) protectedText = true;
+          if (!best) { protectedText = true; suggestion = candidate; }
         }
       } finally { evidence.mask.delete(); }
     }
-    return { corners: best || ScanCore.fullFrame(), detected: !!best, protectedText, boundaryLimited };
+    return { corners: best || ScanCore.fullFrame(), detected: !!best, protectedText, boundaryLimited, suggestion: best ? null : suggestion };
   } finally { mats.forEach(m => m.delete()); }
 }
 

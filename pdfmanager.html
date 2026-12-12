@@ -778,19 +778,37 @@ function escapeHtml(str) {
 }
 
 /* ── RENDER MAIN GRID ── */
+// Thumbnails render only when a card comes near the screen, so a 300-page PDF
+// does not start 300 canvas renders at once.
+const thumbObserver = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    thumbObserver.unobserve(entry.target);
+    const pg = getPageById(entry.target.dataset.id);
+    if (pg) renderThumb(pg, entry.target).catch(() => {});
+  }
+}, { rootMargin: '800px 0px' });
+
 async function renderGrid() {
+  thumbObserver.disconnect();
   grid.innerHTML = '';
   const total = pageOrder.length;
   updateHeaderMeta();
   prog(0);
 
   if (!total) {
-    grid.innerHTML = `
-      <div style="grid-column:1/-1;text-align:center;padding:60px 20px;color:var(--t3)">
-        <p style="font-size:16px;margin-bottom:12px;color:var(--t2)">No pages in workspace</p>
-        <button class="btn gold" onclick="fiAdd.click()">+ Add Pages</button>
-      </div>
-    `;
+    // Built with DOM calls: an inline onclick="fiAdd.click()" cannot see
+    // fiAdd, because it lives inside this module script.
+    const empty = document.createElement('div');
+    empty.style.cssText = 'grid-column:1/-1;text-align:center;padding:60px 20px;color:var(--t3)';
+    const msg = document.createElement('p');
+    msg.style.cssText = 'font-size:16px;margin-bottom:12px;color:var(--t2)';
+    msg.textContent = 'No pages in workspace';
+    const btn = document.createElement('button');
+    btn.className = 'btn gold'; btn.textContent = '+ Add Pages';
+    btn.addEventListener('click', () => fiAdd.click());
+    empty.append(msg, btn);
+    grid.appendChild(empty);
     prog(-1);
     return;
   }
@@ -799,7 +817,7 @@ async function renderGrid() {
     const pgObj = pageOrder[i];
     const card = makeCard(pgObj, i);
     grid.appendChild(card);
-    renderThumb(pgObj, card).catch(() => {});
+    thumbObserver.observe(card);
     prog(((i + 1) / total) * 100);
   }
 
@@ -1011,13 +1029,21 @@ async function renderThumb(pgObj, card) {
   const cv = card.querySelector('canvas');
   if (!cv) return;
 
-  if (cv._renderTask) {
-    try { cv._renderTask.cancel(); } catch (e) {}
-    cv._renderTask = null;
+  // Every call takes a ticket. Only the newest call may draw, and it waits for
+  // the cancelled older render to stop before touching the canvas. Without
+  // this, quick rotate clicks start two renders on one canvas and the older
+  // one can finish last, leaving the wrong rotation on screen.
+  const ticket = cv._ticket = (cv._ticket || 0) + 1;
+  const previous = cv._renderTask;
+  if (previous) {
+    try { previous.cancel(); } catch (e) {}
+    await previous.promise.catch(() => {});
   }
+  if (ticket !== cv._ticket) return;
 
   try {
     const page = await src.pdfjsDoc.getPage(pgObj.pgNum);
+    if (ticket !== cv._ticket) return;
     const rotation = ((page.rotate || 0) + (pgObj.rotation || 0)) % 360;
     const vp = page.getViewport({ scale: 0.38, rotation });
     cv.width = vp.width;
@@ -1026,13 +1052,13 @@ async function renderThumb(pgObj, card) {
     const task = page.render({ canvasContext: cv.getContext('2d'), viewport: vp });
     cv._renderTask = task;
     await task.promise;
-    card.querySelector('.thumb-loader')?.remove();
+    if (ticket === cv._ticket) card.querySelector('.thumb-loader')?.remove();
   } catch (err) {
     if (err?.name !== 'RenderingCancelledException') {
       console.warn('Thumbnail render error:', err);
     }
   } finally {
-    if (cv._renderTask) cv._renderTask = null;
+    if (ticket === cv._ticket) cv._renderTask = null;
   }
 }
 
@@ -1300,6 +1326,7 @@ document.getElementById('btn-del').addEventListener('click', () => {
     });
   });
 
+  pruneUnusedSources();
   renderGrid();
   syncUI();
   renderSidebar();
@@ -1333,18 +1360,31 @@ function duplicatePage(pid, refresh = true) {
   }
 }
 
+// Free a file's memory (its bytes and PDF.js document) once no page uses it.
+function pruneUnusedSources() {
+  const used = new Set(pageOrder.map(p => p.srcId));
+  for (const [srcId, record] of Object.entries(sources)) {
+    if (used.has(srcId)) continue;
+    try { record.pdfjsDoc?.destroy(); } catch (e) {}
+    delete sources[srcId];
+  }
+  updateHeaderMeta();
+}
+
 function deletePage(pid) {
-  if (!confirm('Delete this page?')) return;
+  if (!confirm('Delete this page?')) return false;
   pageOrder = pageOrder.filter(p => p.id !== pid);
   originalOrder = originalOrder.filter(id => id !== pid);
   groups.forEach(g => {
     g.pages.delete(pid);
     g.orderedPages = g.orderedPages.filter(id => id !== pid);
   });
+  pruneUnusedSources();
   renderGrid();
   syncUI();
   renderSidebar();
   if (psModal.classList.contains('open') && psActiveGroupId) switchPSGroup(psActiveGroupId);
+  return true;
 }
 
 /* ── PREVIEW MODAL ── */
@@ -1354,6 +1394,7 @@ async function openPreview(pid) {
   await drawPreview(pid);
 }
 
+let previewTicket = 0;
 async function drawPreview(pid) {
   updatePreviewMeta(pid);
   const pgObj = getPageById(pid);
@@ -1361,13 +1402,19 @@ async function drawPreview(pid) {
   const src = sources[pgObj.srcId];
   if (!src) return;
 
-  if (previewRenderTask) {
-    try { previewRenderTask.cancel(); } catch (e) {}
-    previewRenderTask = null;
+  // Same ticket rule as renderThumb: fast Prev/Next clicks must not let an
+  // older page finish drawing over the page the user is now looking at.
+  const ticket = ++previewTicket;
+  const previous = previewRenderTask;
+  if (previous) {
+    try { previous.cancel(); } catch (e) {}
+    await previous.promise.catch(() => {});
   }
+  if (ticket !== previewTicket) return;
 
   try {
     const page = await src.pdfjsDoc.getPage(pgObj.pgNum);
+    if (ticket !== previewTicket) return;
     const rotation = ((page.rotate || 0) + (pgObj.rotation || 0)) % 360;
     const vp0 = page.getViewport({ scale: 1, rotation });
     const maxW = window.innerWidth * 0.86;
@@ -1389,7 +1436,7 @@ async function drawPreview(pid) {
       console.warn('Preview render error:', e);
     }
   } finally {
-    if (previewRenderTask) previewRenderTask = null;
+    if (ticket === previewTicket) previewRenderTask = null;
   }
 }
 
@@ -1458,7 +1505,7 @@ document.getElementById('m-dup').addEventListener('click', () => {
 document.getElementById('m-del').addEventListener('click', () => {
   if (!prevPageId) return;
   const idx = pageOrder.findIndex(p => p.id === prevPageId);
-  deletePage(prevPageId);
+  if (!deletePage(prevPageId)) return;
   if (!pageOrder.length) {
     closeModal();
   } else {
@@ -2022,6 +2069,6 @@ document.getElementById('btn-scan-edit').onclick = () => {
 };
 </script>
 <script src="scanner-core.js"></script>
-<script src="scanner.js?v=20261212-header"></script>
+<script src="scanner.js?v=20261213-edges"></script>
 </body>
 </html>
